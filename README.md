@@ -6,12 +6,6 @@
 - Pillow 
 - Requests 
   
-### Python
-- Python 3.x
-
-### Dependencies
-- Kivy
-
 ### Installation
 
 Install Kivy using:
