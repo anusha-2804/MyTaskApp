@@ -8,12 +8,12 @@ from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.label import Label
-from kivy.uix.popup import Popup
 from kivy.utils import platform
 
 from task_data import TASKS
 from task_manager import TaskManager
 from time_off import configure_storage
+from ui_components import CloseablePopup as Popup
 
 
 BACKUP_FORMAT = "mytaskapp-backup"

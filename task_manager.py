@@ -93,13 +93,13 @@ class TaskManager:
         for task in tasks:
             if task.get("cancelled"):
                 continue
+            if task.get("recurrence_instance"):
+                continue
             recurrence_id = task.get("recurrence_id")
             if recurrence_id:
                 if recurrence_id in recurring_series:
                     continue
                 recurring_series.add(recurrence_id)
-            elif task.get("recurring") and task.get("recurrence_instance"):
-                continue
             if task.get("completed") or task.get("could_not_complete"):
                 continue
             visible.append(task)
@@ -232,8 +232,16 @@ class TaskManager:
             self._save_tasks()
             return
         if recurrence_id:
+            today = date.today()
             for item in TASKS.get(category, []):
-                if item.get("recurrence_id") == recurrence_id:
+                if item.get("recurrence_id") != recurrence_id:
+                    continue
+                due_date = item.get("due_date")
+                if (
+                    not item.get("recurrence_instance")
+                    or not due_date
+                    or date.fromisoformat(due_date) >= today
+                ):
                     item["cancelled"] = True
                     item["cancelled_at"] = date.today().isoformat()
             self._save_tasks()

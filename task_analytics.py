@@ -1,7 +1,7 @@
 from calendar import monthrange
 from datetime import date, timedelta
 
-from task_data import PRIORITY_COLORS, TASKS
+from task_data import PRIORITY_COLORS, TASKS, display_category_name
 from time_off import elapsed_days_excluding_time_off, is_day_off
 
 
@@ -245,13 +245,15 @@ def planning_summary(start, end):
         )
         if high[0] != low[0] and high[2] == high[1] and low[2] < low[1]:
             observations.append(
-                f"You completed all planned {high[0].lower()} on time; "
-                f"{low[0]} may need more room in your schedule."
+                f"You completed all planned "
+                f"{display_category_name(high[0]).lower()} on time; "
+                f"{display_category_name(low[0])} may need more room in "
+                "your schedule."
             )
         elif low[0] != high[0] and low[2] / low[1] < 0.5:
             observations.append(
-                f"{low[0]} has your highest proportion of tasks not completed "
-                "on time."
+                f"{display_category_name(low[0])} has your highest proportion "
+                "of tasks not completed on time."
             )
     if rate >= 75:
         observations.append(

@@ -64,3 +64,11 @@ CATEGORY_COLORS = {
     "Self-Wellness": (0.50, 0.33, 0.35, 1),
     "Miscellaneous Chores": (0.39, 0.37, 0.26, 1),
 }
+
+CATEGORY_DISPLAY_NAMES = {
+    "Miscellaneous Chores": "Miscellaneous",
+}
+
+
+def display_category_name(category):
+    return CATEGORY_DISPLAY_NAMES.get(category, category)

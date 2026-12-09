@@ -5,8 +5,6 @@ from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
-from kivy.uix.popup import Popup
-from kivy.uix.scrollview import ScrollView
 from kivy.uix.spinner import Spinner
 from kivy.uix.widget import Widget
 
@@ -19,13 +17,16 @@ from task_analytics import (
     planning_summary, postponed_days, task_date, task_priority,
     trend_periods
 )
-from task_data import PRIORITY_COLORS, TASKS
+from task_data import PRIORITY_COLORS, TASKS, display_category_name
 from time_off import count_non_day_off_days, is_day_off
+from ui_components import CloseablePopup as Popup, ResponsiveScrollView
 
 
 ALL_CATEGORY = "All categories"
 ALL_PRIORITY = "All priorities"
-PLANNING_FILTERS = (ALL_CATEGORY,) + tuple(TASKS)
+PLANNING_FILTERS = (ALL_CATEGORY,) + tuple(
+    display_category_name(category) for category in TASKS
+)
 PRIORITY_FILTERS = (ALL_PRIORITY,) + PRIORITIES
 
 
@@ -44,6 +45,14 @@ def filter_row(filters, text, width=dp(150)):
 
 
 def filtered_period_tasks(start, end, category, priority):
+    if category != ALL_CATEGORY:
+        category = next(
+            (
+                name for name in TASKS
+                if display_category_name(name) == category
+            ),
+            category
+        )
     return in_range_tasks(
         start, end,
         category=None if category == ALL_CATEGORY else category,
@@ -131,7 +140,7 @@ class PlanningScreen(BoxLayout):
             text="Realistic Planning", font_size=dp(25), bold=True,
             size_hint_y=None, height=dp(42), halign="center"
         ))
-        self.scroll = ScrollView(do_scroll_x=False)
+        self.scroll = ResponsiveScrollView(do_scroll_x=False)
         self.content = BoxLayout(
             orientation="vertical", spacing=dp(10), size_hint_y=None
         )

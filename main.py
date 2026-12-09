@@ -10,8 +10,6 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
-from kivy.uix.popup import Popup
-from kivy.uix.scrollview import ScrollView
 from kivy.uix.widget import Widget
 from kivy.uix.carousel import Carousel
 from kivy.utils import platform
@@ -22,11 +20,14 @@ from notes_screen import NotesScreen
 from personal_data_backup import PersonalDataBackup
 from planning_screen import PlanningScreen
 from progress_screen import ProgressTrackerScreen
-from task_data import CATEGORY_COLORS, TASKS
+from task_data import CATEGORY_COLORS, TASKS, display_category_name
 from task_manager import TaskManager
 from task_widgets import TaskRow
 from time_off import (
     configure_storage, elapsed_days_excluding_time_off, is_day_off
+)
+from ui_components import (
+    CloseablePopup as Popup, ResponsiveScrollView, RoundedButton
 )
 
 BACKGROUND = (0.09, 0.05, 0.15, 1)
@@ -207,7 +208,7 @@ class IconButton(Button):
 class CategoryTile(Button):
     def __init__(self, category, illustration, tile_color):
         super().__init__(
-            text=category,
+            text=display_category_name(category),
             color=TEXT,
             font_name="Roboto",
             font_size=dp(17),
@@ -435,7 +436,7 @@ class TodayTaskRow(BoxLayout):
         self.add_widget(TaskRow(task, on_open))
 
 
-class TodayTaskScrollView(ScrollView):
+class TodayTaskScrollView(ResponsiveScrollView):
     def __init__(self, task_list, **kwargs):
         super().__init__(**kwargs)
         self.task_list = task_list
@@ -470,6 +471,8 @@ class MyTaskApp(App):
         )
         self.root_container = BoxLayout(orientation="vertical")
         self.carousel = Carousel(direction="right", loop=False)
+        self.progress_page = None
+        self.planning_page = None
         self.carousel.add_widget(self.build_today_page())
         self.carousel.add_widget(self.build_categories_page())
         self.carousel.add_widget(CalendarScreen(on_tasks_changed=self.refresh_all))
@@ -496,7 +499,8 @@ class MyTaskApp(App):
     def on_resume(self):
         paused_on = getattr(self, "_paused_on", None)
         today = date.today()
-        self.refresh_all()
+        self.refresh_today()
+        Clock.schedule_once(self.refresh_all, 0.1)
         if paused_on is not None and paused_on != today:
             Clock.schedule_once(self.show_launch_reminders, 0.4)
 
@@ -661,15 +665,33 @@ class MyTaskApp(App):
         date_label.bind(size=date_label.setter("text_size"))
         self.today_date_label = date_label
         page.add_widget(date_label)
+        add_button = RoundedButton(
+            text="+ Add a Task",
+            bg_color=PURPLE,
+            size_hint_y=None,
+            height=dp(44)
+        )
+        add_button.bind(on_release=lambda *_: self.show_today_add_task())
+        page.add_widget(add_button)
         self.today_list = TodayTaskList(on_reorder=self.save_today_order)
         self.today_scroll = TodayTaskScrollView(
-            self.today_list,
-            do_scroll_x=False
+            self.today_list, do_scroll_x=False
         )
         self.today_scroll.add_widget(self.today_list)
         page.add_widget(self.today_scroll)
         self.refresh_today()
         return page
+
+    def show_today_add_task(self):
+        task_screen = CategoryScreen(
+            category=next(iter(TASKS)),
+            on_back=lambda: None,
+            on_tasks_changed=self.refresh_all
+        )
+        task_screen.show_task_form(
+            due_date=date.today(),
+            select_category=True
+        )
 
     def refresh_today(self, *_):
         if not hasattr(self, "today_list"):
@@ -728,7 +750,7 @@ class MyTaskApp(App):
             height=dp(48)
         )
         self.categories_page.add_widget(heading)
-        scroll = ScrollView(do_scroll_x=False)
+        scroll = ResponsiveScrollView(do_scroll_x=False)
         grid = GridLayout(
             cols=2,
             spacing=dp(12),
@@ -768,12 +790,12 @@ class MyTaskApp(App):
         ))
 
     def build_progress_page(self):
-        self.progress_page = ProgressTrackerScreen()
-        return self.progress_page
+        self.progress_placeholder = BoxLayout()
+        return self.progress_placeholder
 
     def build_planning_page(self):
-        self.planning_page = PlanningScreen()
-        return self.planning_page
+        self.planning_placeholder = BoxLayout()
+        return self.planning_placeholder
 
     def build_navigation(self):
         bar = BoxLayout(
@@ -810,6 +832,12 @@ class MyTaskApp(App):
         return bar
 
     def update_navigation(self, *_):
+        if self.carousel.index == 3 and self.progress_page is None:
+            self.progress_page = ProgressTrackerScreen()
+            self.progress_placeholder.add_widget(self.progress_page)
+        elif self.carousel.index == 4 and self.planning_page is None:
+            self.planning_page = PlanningScreen()
+            self.planning_placeholder.add_widget(self.planning_page)
         for button, page_index in getattr(self, "nav_buttons", []):
             button.icon_color = PURPLE if self.carousel.index == page_index else MUTED
             button.color = button.icon_color
@@ -825,8 +853,10 @@ class MyTaskApp(App):
 
     def refresh_all(self, *_):
         self.refresh_today()
-        self.progress_page.refresh()
-        self.planning_page.refresh()
+        if self.progress_page is not None:
+            self.progress_page.refresh()
+        if self.planning_page is not None:
+            self.planning_page.refresh()
         calendar_screen = self.carousel.slides[2]
         calendar_screen.update_calendar()
 

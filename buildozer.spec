@@ -13,6 +13,7 @@ source.exclude_patterns = task_history.json,days_off.json,notes.json,settings.js
 
 requirements = python3,kivy,pyjnius
 orientation = portrait
+android.presplash_color = #170D26
 
 android.api = 33
 android.minapi = 24

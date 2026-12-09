@@ -1,5 +1,6 @@
 import calendar
 from datetime import date
+from kivy.clock import Clock
 
 from kivy.graphics import Color, Rectangle, RoundedRectangle
 from kivy.core.window import Window
@@ -11,16 +12,18 @@ from kivy.uix.checkbox import CheckBox
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
-from kivy.uix.popup import Popup
-from kivy.uix.scrollview import ScrollView
 from kivy.uix.spinner import Spinner, SpinnerOption
 from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 
-from task_data import CATEGORY_COLORS, PRIORITY_COLORS, TASKS
+from task_data import (
+    CATEGORY_COLORS, PRIORITY_COLORS, TASKS, display_category_name
+)
 from task_manager import TaskManager
 from task_widgets import StarDisplay, TaskRow
-from ui_components import RoundedButton
+from ui_components import (
+    CloseablePopup as Popup, ResponsiveScrollView, RoundedButton
+)
 
 
 TURQUOISE = (0.72, 0.56, 0.92, 1)
@@ -79,7 +82,8 @@ class RecurringChoice(BoxLayout):
                 bold=True
             )
             button.bind(
-                on_press=lambda _button, value=choice: setattr(self, "text", value)
+                on_release=lambda _button, value=choice:
+                setattr(self, "text", value)
             )
             self.choice_buttons[choice] = button
             self.add_widget(button)
@@ -101,6 +105,17 @@ class PrioritySpinnerOption(ColoredSpinnerOption):
     option_colors = PRIORITY_COLORS
     option_text_color = (0.16, 0.10, 0.24, 1)
 
+    def __init__(self, **kwargs):
+        kwargs.setdefault("height", dp(58))
+        kwargs.setdefault("halign", "center")
+        kwargs.setdefault("valign", "middle")
+        super().__init__(**kwargs)
+        self.bind(size=self.update_text_bounds)
+        self.update_text_bounds()
+
+    def update_text_bounds(self, *_):
+        self.text_size = (max(0, self.width - dp(16)), max(0, self.height - dp(8)))
+
 
 class StarSpinnerOption(ColoredSpinnerOption):
     option_colors = STAR_OPTION_COLORS
@@ -117,6 +132,8 @@ class RoundedSpinner(Spinner):
         self.color = kwargs.get("color", DARK_BLUE)
         self.bold = True
         self.font_size = dp(16)
+        self.halign = "center"
+        self.valign = "middle"
 
         with self.canvas.before:
             self.bg_color = Color(*SPINNER_BG)
@@ -127,10 +144,15 @@ class RoundedSpinner(Spinner):
             )
 
         self.bind(pos=self.update_bg, size=self.update_bg)
+        self.bind(size=self.update_text_bounds)
+        self.update_text_bounds()
 
     def update_bg(self, *args):
         self.bg_rect.pos = self.pos
         self.bg_rect.size = self.size
+
+    def update_text_bounds(self, *_):
+        self.text_size = (max(0, self.width - dp(18)), max(0, self.height - dp(8)))
 
 
 class CategoryScreen(BoxLayout):
@@ -167,7 +189,7 @@ class CategoryScreen(BoxLayout):
         back_button.bind(on_release=lambda instance: self.on_back())
         header.add_widget(back_button)
         category_title = Label(
-            text=category,
+            text=display_category_name(category),
             font_size=dp(23),
             bold=True,
             color=BACKGROUND,
@@ -217,7 +239,7 @@ class CategoryScreen(BoxLayout):
         heading.bind(size=heading.setter("text_size"))
         self.add_widget(heading)
 
-        scroll = ScrollView()
+        scroll = ResponsiveScrollView()
         self.task_list = GridLayout(
             cols=1,
             spacing=dp(12),
@@ -651,7 +673,7 @@ class CategoryScreen(BoxLayout):
             size_hint_y=None
         )
         content.bind(minimum_height=content.setter("height"))
-        scroll = ScrollView(
+        scroll = ResponsiveScrollView(
             do_scroll_x=False,
             do_scroll_y=True,
             bar_width=dp(5),
@@ -684,7 +706,7 @@ class CategoryScreen(BoxLayout):
         date_input = Button(
             text=(
                 selected_due_date.strftime("%d %b %Y")
-                if selected_due_date else "Choose date (optional)"
+                if selected_due_date else "(optional)"
             ),
             background_normal="",
             background_down="",
@@ -711,7 +733,7 @@ class CategoryScreen(BoxLayout):
             selected_due_date = value
             date_input.text = (
                 value.strftime("%d %b %Y")
-                if value else "Choose date (optional)"
+                if value else "(optional)"
             )
 
         date_input.bind(
@@ -744,6 +766,7 @@ class CategoryScreen(BoxLayout):
             values=tuple(PRIORITY_COLORS),
             option_cls=PrioritySpinnerOption
         )
+        priority_input.height = dp(58)
         current_stars = task.get("stars", 1) if task else 1
         stars_input = RoundedSpinner(
             text=f"{current_stars} star"
@@ -775,13 +798,14 @@ class CategoryScreen(BoxLayout):
             foreground_color=DARK_BLUE,
             hint_text_color=(0.72, 0.66, 0.79, 1),
             cursor_color=TURQUOISE,
-            padding=(dp(12), dp(12))
+            padding=(dp(12), dp(12)),
+            disabled=recurring_input.text != "Yes"
         )
         recurrence_row = BoxLayout(
             orientation="vertical",
             spacing=dp(5),
             size_hint_y=None,
-            height=dp(65) if recurring_input.text == "Yes" else 0,
+            height=dp(70) if recurring_input.text == "Yes" else 0,
             opacity=1 if recurring_input.text == "Yes" else 0
         )
         recurrence_row.add_widget(
@@ -790,7 +814,7 @@ class CategoryScreen(BoxLayout):
                 color=DARK_BLUE,
                 bold=True,
                 size_hint_y=None,
-                height=dp(22),
+                height=dp(24),
                 halign="left"
             )
         )
@@ -798,12 +822,18 @@ class CategoryScreen(BoxLayout):
 
         def update_recurrence_visibility(instance, value):
             visible = value == "Yes"
-            recurrence_row.height = dp(65) if visible else 0
+            recurrence_row.height = dp(70) if visible else 0
             recurrence_row.opacity = 1 if visible else 0
+            recurrence_days_input.disabled = not visible
             if not visible:
                 recurrence_days_input.text = ""
 
-        recurring_input.bind(text=update_recurrence_visibility)
+        def defer_recurrence_visibility(instance, value):
+            Clock.schedule_once(
+                lambda _dt: update_recurrence_visibility(instance, value), 0
+            )
+
+        recurring_input.bind(text=defer_recurrence_visibility)
 
         carry_forward_input = CheckBox(
             active=task.get("carry_forward", False) if task else False,
@@ -837,7 +867,9 @@ class CategoryScreen(BoxLayout):
 
         content.add_widget(name_input)
         content.add_widget(self.create_row("Category?", category_input))
-        content.add_widget(self.create_row("Priority?", priority_input))
+        content.add_widget(self.create_row(
+            "Priority?", priority_input, row_height=dp(62)
+        ))
         content.add_widget(self.create_row("Importance?", stars_input))
         content.add_widget(self.create_row("Date?", date_row_input))
         content.add_widget(self.create_row("Recurring?", recurring_input))
@@ -921,12 +953,12 @@ class CategoryScreen(BoxLayout):
             self.on_tasks_changed()
 
     @staticmethod
-    def create_row(question, widget):
+    def create_row(question, widget, row_height=dp(48)):
         row = BoxLayout(
             orientation="horizontal",
             spacing=dp(10),
             size_hint_y=None,
-            height=dp(48)
+            height=row_height
         )
         label = Label(
             text=question,

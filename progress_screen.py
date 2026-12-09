@@ -7,8 +7,6 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
-from kivy.uix.popup import Popup
-from kivy.uix.scrollview import ScrollView
 from kivy.uix.spinner import Spinner
 from kivy.uix.widget import Widget
 
@@ -17,8 +15,9 @@ from task_analytics import (
     date_bounds, in_range_tasks, period_label, period_progress,
     task_priority, trend_periods
 )
-from task_data import PRIORITY_COLORS, TASKS
+from task_data import PRIORITY_COLORS, TASKS, display_category_name
 from time_off import is_day_off
+from ui_components import CloseablePopup as Popup, ResponsiveScrollView
 
 
 BG = (0.09, 0.05, 0.15, 1)
@@ -210,7 +209,7 @@ class ProgressTrackerScreen(BoxLayout):
             text="Progress Tracker", font_size=dp(25), bold=True,
             size_hint_y=None, height=dp(42), halign="center"
         ))
-        self.scroll = ScrollView(do_scroll_x=False)
+        self.scroll = ResponsiveScrollView(do_scroll_x=False)
         self.content = BoxLayout(
             orientation="vertical", spacing=dp(10), size_hint_y=None
         )
@@ -318,7 +317,8 @@ class ProgressTrackerScreen(BoxLayout):
                 f"{data['percent']:.0f}%"
             )
             row.add_widget(label(
-                text=f"{category}: {status}", font_size=dp(12),
+                text=f"{display_category_name(category)}: {status}",
+                font_size=dp(12),
                 size_hint_y=None, height=dp(20), halign="left"
             ))
             row.add_widget(HorizontalProgress(
