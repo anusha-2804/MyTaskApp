@@ -29,6 +29,40 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Android SDK command-line tools
+        uses: android-actions/setup-android@v3
+        with:
+          cmdline-tools-version: 12266719
+          packages: ""
+
+      - name: Install stable Android SDK packages for Buildozer
+        run: |
+          set -euo pipefail
+          sdk_root="$HOME/.buildozer/android/platform/android-sdk"
+          mkdir -p "$sdk_root"
+          yes | sdkmanager --sdk_root="$sdk_root" --channel=0 --licenses
+          sdkmanager --sdk_root="$sdk_root" --channel=0 --install \
+            "cmdline-tools;16.0" \
+            "platform-tools" \
+            "platforms;android-33" \
+            "build-tools;36.0.0"
+
+          aidl="$sdk_root/build-tools/36.0.0/aidl"
+          if [ ! -x "$aidl" ]; then
+            echo "::error::Stable Build Tools 36.0.0 installed without executable AIDL."
+            exit 1
+          fi
+          "$aidl" --version
+          echo "$sdk_root/build-tools/36.0.0" >> "$GITHUB_PATH"
+
+          mkdir -p "$sdk_root/tools/bin"
+          cat > "$sdk_root/tools/bin/sdkmanager" <<EOF
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec "$sdk_root/cmdline-tools/16.0/bin/sdkmanager" --channel=0 "\$@"
+          EOF
+          chmod +x "$sdk_root/tools/bin/sdkmanager"
+
       - name: Install Android build prerequisites
         run: |
           sudo apt-get update
@@ -61,11 +95,11 @@ jobs:
         uses: actions/cache@v4
         with:
           path: |
-            ~/.buildozer
+            ~/.buildozer/android/packages
             ~/.gradle/caches
             ~/.gradle/wrapper
             ~/.ccache
-          key: ${{ runner.os }}-android-${{ hashFiles('buildozer.spec') }}-buildozer-1.6.0-p4a-2024.01.21
+          key: ${{ runner.os }}-android-${{ hashFiles('buildozer.spec') }}-buildozer-1.6.0-p4a-2024.01.21-cli-16.0-build-tools-36.0.0
           restore-keys: |
             ${{ runner.os }}-android-${{ hashFiles('buildozer.spec') }}-
 

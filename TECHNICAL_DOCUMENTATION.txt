@@ -518,6 +518,20 @@ buildozer.spec
   NDK 25b, NDK API 24; Java 17 is used. This pinned toolchain has not yet been
   validated by an actual APK build.
 
+  The workflow installs Android command-line tools 16.0 and explicitly
+  provisions stable-channel platform-tools, platform API 33 and Build Tools
+  36.0.0 into Buildozer's configured SDK directory. It checks that
+  build-tools/36.0.0/aidl is executable before building. Buildozer 1.6.0's
+  SDK-manager calls are routed through a wrapper that limits package listings
+  and operations to stable channel 0; this avoids the prerelease
+  38.0.0-rc1 package-name parsing failure. SDK files are deliberately omitted
+  from the Actions cache so an old SDK manager or preview package directory
+  cannot be restored. The pinned python-for-android v2024.01.21 Gradle
+  template uses Android Gradle Plugin 8.1.1; its documented compatibility is
+  API 34 maximum and Build Tools 33.0.1 by default. Therefore this workflow
+  retains compile/target API 33; using API 36 as the app's compile/target API
+  requires a separately validated newer python-for-android/Gradle toolchain.
+
 GitHub Actions workflow
   .github/workflows/build-android.yml runs on pushes to main and manual
   workflow_dispatch. It uses ubuntu-22.04, caches Buildozer/Gradle/compiler
