@@ -4,6 +4,7 @@ import tempfile
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from kivy.clock import mainthread
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
@@ -11,8 +12,8 @@ from kivy.uix.label import Label
 from kivy.utils import platform
 
 from task_data import TASKS
-from task_manager import TaskManager
-from time_off import configure_storage
+from task_manager import TaskManager, normalise_task_mapping
+from time_off import configure_storage, is_valid_entry
 from ui_components import CloseablePopup as Popup
 
 
@@ -107,17 +108,17 @@ def _validate_backup(payload):
                             f"A task contains an invalid {field} date."
                         ) from error
 
+    # Coerce field types (stars, flags, recurrence interval, history...) the
+    # same way the app does on startup, so a backup that passes validation
+    # can never crash the app after it is restored.
+    tasks = normalise_task_mapping(tasks)
+
     if not isinstance(days_off, list):
         raise BackupError("Backup time-off data has an invalid format.")
     for entry in days_off:
         if not isinstance(entry, dict):
             raise BackupError("Backup time-off data has an invalid entry.")
-        try:
-            start = datetime.strptime(entry["start"], "%Y-%m-%d").date()
-            end = datetime.strptime(entry["end"], "%Y-%m-%d").date()
-        except (KeyError, TypeError, ValueError) as error:
-            raise BackupError("Backup time-off dates are invalid.") from error
-        if start > end or entry.get("type") not in ("Sick day", "Vacation"):
+        if not is_valid_entry(entry):
             raise BackupError("Backup time-off range or type is invalid.")
 
     if not isinstance(notes, list) or any(
@@ -358,7 +359,10 @@ class PersonalDataBackup:
                 f"Couldn't open Android's document picker: {error}"
             ) from error
 
+    @mainthread
     def _on_android_activity_result(self, request_code, result_code, intent):
+        # Android delivers this on its own activity thread; @mainthread runs
+        # it on Kivy's thread, which is the only one allowed to touch the UI.
         modes = {
             ANDROID_EXPORT_REQUEST: "export",
             ANDROID_IMPORT_REQUEST: "restore"

@@ -1,37 +1,47 @@
-import json
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
+from storage import atomic_write_json, load_json
+
+
+DAY_OFF_TYPES = ("Sick day", "Vacation")
 
 _storage_path = None
 _entries = []
+load_warning = None
+
+
+def is_valid_entry(entry):
+    if not isinstance(entry, dict) or entry.get("type") not in DAY_OFF_TYPES:
+        return False
+    try:
+        start = date.fromisoformat(entry["start"])
+        end = date.fromisoformat(entry["end"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return start <= end
 
 
 def configure_storage(storage_path):
-    global _storage_path, _entries
-    _storage_path = Path(storage_path)
-    if _storage_path.exists():
-        with _storage_path.open(encoding="utf-8") as file:
-            data = json.load(file)
-        if not isinstance(data, list):
-            raise ValueError("Saved time-off data must be a list.")
-        _entries = data
-    else:
-        _entries = []
+    """Load days off. A damaged file is set aside instead of stopping the app."""
+    global _storage_path, _entries, load_warning
+    storage_path = Path(storage_path)
+    existed = storage_path.exists()
+    result = load_json(storage_path, [], list)
+    load_warning = result.warning
+    _entries = [
+        {"start": entry["start"], "end": entry["end"], "type": entry["type"]}
+        for entry in result.data if is_valid_entry(entry)
+    ]
+    _storage_path = storage_path if result.writable else None
+    if not existed or result.warning or len(_entries) != len(result.data):
         _save()
 
 
 def _save():
     if _storage_path is None:
         return
-    _storage_path.parent.mkdir(parents=True, exist_ok=True)
-    temporary_path = _storage_path.with_suffix(
-        _storage_path.suffix + ".tmp"
-    )
-    with temporary_path.open("w", encoding="utf-8") as file:
-        json.dump(_entries, file, ensure_ascii=False, indent=2)
-        file.flush()
-    temporary_path.replace(_storage_path)
+    atomic_write_json(_storage_path, _entries)
 
 
 def entries():
@@ -41,7 +51,7 @@ def entries():
 def add_day_off(start, end, kind):
     if start > end:
         raise ValueError("The end date must be on or after the start date.")
-    if kind not in ("Sick day", "Vacation"):
+    if kind not in DAY_OFF_TYPES:
         raise ValueError("Choose Sick day or Vacation.")
     entry = {
         "start": start.isoformat(),
@@ -81,8 +91,6 @@ def is_day_off(value):
 
 
 def count_non_day_off_days(start, end):
-    from datetime import timedelta
-
     count = 0
     current = start
     while current <= end:
@@ -93,6 +101,4 @@ def count_non_day_off_days(start, end):
 
 
 def elapsed_days_excluding_time_off(start, end):
-    from datetime import timedelta
-
     return count_non_day_off_days(start + timedelta(days=1), end)

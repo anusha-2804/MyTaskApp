@@ -1,0 +1,30 @@
+[project]
+name = "selforgapp"
+version = "1.0"
+description = "An offline task planner for Android and desktop, built with Kivy."
+readme = "README.md"
+# Kivy 2.3.0 publishes wheels up to Python 3.12.
+requires-python = ">=3.10,<3.13"
+dependencies = [
+    # Keep in step with buildozer.spec, so desktop and Android run the same Kivy.
+    "kivy==2.3.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+extend-exclude = [".buildozer", "bin"]
+
+[tool.ruff.lint]
+# Pyflakes (unused names, undefined names) and syntax errors.
+select = ["F", "E9"]

@@ -44,31 +44,42 @@ TASKS = {
 PRIORITY_COLORS = {
 
     "Urgent + Important":
-        (0.88, 0.48, 0.56, 1),
+        (0.949, 0.388, 0.490, 1),
 
     "Urgent + Not Important":
-        (0.92, 0.66, 0.37, 1),
+        (0.957, 0.671, 0.290, 1),
 
     "Not Urgent + Important":
-        (0.50, 0.66, 0.86, 1),
+        (0.380, 0.671, 0.961, 1),
 
     "Not Urgent + Not Important":
-        (0.61, 0.71, 0.68, 1),
+        (0.361, 0.788, 0.671, 1),
 
 }
 
 CATEGORY_COLORS = {
-    "Cleaning Chores": (0.25, 0.40, 0.49, 1),
-    "Finances": (0.43, 0.30, 0.48, 1),
-    "Shopping": (0.20, 0.43, 0.39, 1),
-    "Self-Wellness": (0.50, 0.33, 0.35, 1),
-    "Miscellaneous Chores": (0.39, 0.37, 0.26, 1),
+    "Cleaning Chores": (0.18, 0.42, 0.50, 1),
+    "Finances": (0.40, 0.27, 0.56, 1),
+    "Shopping": (0.16, 0.44, 0.39, 1),
+    "Self-Wellness": (0.50, 0.26, 0.34, 1),
+    "Miscellaneous Chores": (0.46, 0.37, 0.22, 1),
 }
+
+DEFAULT_CATEGORY_COLOR = (0.32, 0.26, 0.46, 1)
 
 CATEGORY_DISPLAY_NAMES = {
     "Miscellaneous Chores": "Miscellaneous",
 }
 
 
+# The five built-in categories, in display order. Captured before TASKS is
+# replaced by the user's saved data, so it always lists the defaults.
+BUILTIN_CATEGORIES = tuple(TASKS)
+
+
 def display_category_name(category):
     return CATEGORY_DISPLAY_NAMES.get(category, category)
+
+
+def category_color(category):
+    return CATEGORY_COLORS.get(category, DEFAULT_CATEGORY_COLOR)
