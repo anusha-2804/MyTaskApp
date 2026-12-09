@@ -4,15 +4,11 @@ MY TASK APP — TECHNICAL DOCUMENTATION
 Document status
 ---------------
 Documentation date: 2026-12-09
-Git commit reference: Unavailable. This workspace has no Git repository and
-the Git executable is not installed; no commit hash can be verified.
+Repository HEAD before this implementation: 5c33c6e3a639fb791305454f4e4bcad0edb1e8f9
+Packaging implementation is uncommitted; no new commit was created.
 Source of truth: Current active Python modules in the project root.
 
-The previously named TECHNICAL_DOCUMENTATION.txt was not present in the
-project or the user's workspace when this update was requested. This file is
-therefore a source-verified replacement document, not a line-by-line revision
-of an earlier copy. The project also has no dependency manifest or automated
-test suite in its root.
+The project has no requirements.txt, pyproject.toml or automated test suite.
 
 
 1. PROJECT OVERVIEW
@@ -30,7 +26,9 @@ navigable pages, with a bottom navigation bar:
 The carousel starts at index 0, so Today is the launch page. At app startup,
 task history and registered days off are loaded from the Kivy user data
 directory. A delayed launch callback may show supportive reminders for
-overdue, unfinished tasks.
+overdue, unfinished tasks. The Notes page also offers export and restore of a
+versioned JSON backup using a Windows file dialog or Android's system document
+picker.
 
 The old combined "History & Progress" view has been replaced by Progress
 Tracker and Realistic Planning. The former MyTaskApp.refresh_progress()
@@ -58,6 +56,16 @@ main.py
       order listed above.
     MyTaskApp.on_start()
       Schedules show_launch_reminders() 0.4 seconds after startup.
+    MyTaskApp.on_pause(), on_resume()
+      Keeps the app resumable. On resume, refreshes Today, Calendar, Progress
+      Tracker, and Realistic Planning so current-date recurrence and carry-
+      forward logic run after a background interval. A date rollover also
+      schedules launch reminders.
+    MyTaskApp.handle_back_button()
+      Lets the keyboard handle Back while visible, dismisses a popup, returns
+      from a category task list to category selection, returns from note
+      editing to the Notes list, navigates other pages to Today, and leaves
+      Back on Today to Android's normal app-exit behavior.
     MyTaskApp.show_launch_reminders()
       Presents a dismissible "A gentle check-in" popup if qualifying tasks
       exist.
@@ -192,8 +200,18 @@ time_off.py
 
 notes_screen.py
   NotesScreen stores titled free-text notes and list text in notes.json.
-  Notes can be created, edited, deleted and reordered. Loading and saving
-  validate/use JSON and surface storage errors in the Notes UI.
+  Notes can be created, edited, deleted and reordered. All note mutations use
+  a temporary sibling file and replacement. The Notes list exposes Backup and
+  Restore actions.
+
+personal_data_backup.py
+  make_backup() and restore_backup() export/import a versioned JSON snapshot
+  containing task records, completion and postponement history, notes,
+  registered time-off ranges, and a settings object reserved for persisted
+  settings. Restore validates all sections before staging replacement files,
+  then replaces the app's local JSON files with rollback on a partial write.
+  PersonalDataBackup uses Android Storage Access Framework document intents
+  (no broad storage permission) or Windows tkinter file dialogs.
 
 task_data.py
   Defines the category-keyed TASKS mapping and priority/category color maps.
@@ -214,15 +232,29 @@ bugged/
 
 3. DEPENDENCIES AND RUNTIME
 ---------------------------
-Direct third-party runtime dependency:
-  Kivy. The implementation uses Kivy App, Clock, graphics instructions,
+Direct third-party desktop runtime dependency:
+  Kivy 2.3.1. The implementation uses Kivy App, Clock, graphics instructions,
   metrics, Carousel and standard Kivy widgets.
 
-The source was runtime-smoke-tested with Kivy 2.3.1 on Python 3.11.18.
+Android-only runtime integration:
+  pyjnius, supplied by python-for-android, accesses Android's native document
+  picker and content resolver for external backup files. Android's `android`
+  activity module is supplied by python-for-android. Windows-only backup
+  dialogs use tkinter from Python's standard library.
+
+The desktop source was runtime-smoke-tested with Kivy 2.3.1 on Python 3.11.18.
 Python standard-library modules used include calendar, datetime, json, math,
-os, pathlib and uuid. There is no requirements.txt, pyproject.toml or other
-dependency manifest in the project root, so a complete reproducible package
-lock or declared minimum version is not available.
+os, pathlib, tempfile, uuid and tkinter (Windows dialogs only). The Conda
+environment also contains Cython, Pillow and Requests, but Pillow and Requests
+are not direct imports in the application modules. Cython is a host build
+dependency, not an app runtime dependency.
+
+Android build toolchain pinned in the repository:
+  Buildozer 1.6.0; Cython 0.29.36; python-for-android tag v2024.01.21;
+  Android API 33, minimum API 24, NDK 25b, NDK API 24, Java 17 and arm64-v8a.
+  That python-for-android tag's Python recipe is 3.11.5 and its Kivy recipe is
+  2.3.1. Desktop development was tested with Python 3.11.18/Kivy 2.3.1.
+  Android packaging itself has not yet been run in GitHub Actions.
 
 
 4. DATA MODEL AND PERSISTENCE
@@ -272,9 +304,18 @@ Persistent files, all located in Kivy's user_data_dir:
   task_history.json       Category-keyed task records. TaskManager writes via
                           a temporary sibling file and replacement.
   days_off.json           List of {start, end, type} date-range objects.
-  notes.json              List of {title, content} note objects.
+  notes.json              List of {title, content} note objects, written via
+                          a temporary sibling file and replacement.
+  settings.json           Optional object reserved for application settings;
+                          the current app has no separate user-settings UI.
 
 JSON writes are local to the device; there is no remote database or AI API.
+The versioned external backup includes all four JSON data groups. Backup
+restore validates task, note, time-off and settings structures before replacing
+files; each file replacement is atomic and failed multi-file replacement is
+rolled back where the filesystem permits. Android uses the Storage Access
+Framework and Windows uses native file dialogs, so users choose a location
+outside the private app directory without granting broad storage access.
 
 
 5. FEATURE BEHAVIOR
@@ -302,6 +343,26 @@ Launch reminders
   recurring template is skipped; generated occurrences are grouped by
   recurrence_id. A reminder is not shown when today is a registered day off.
   Reminder wording is supportive and the popup is dismissible with "Got it".
+
+Lifecycle and navigation
+  Android pause returns True so Kivy may resume the app. Resume refreshes
+  date-dependent screens; Today retrieval runs recurrence generation and
+  automatic carry-forward against the current date. The Android soft keyboard
+  uses Kivy's resize mode. Back dismisses popups, unwinds category/note subviews,
+  navigates to Today, then falls through to normal Android exit behavior.
+  There is no background service: date-dependent work runs when the app is
+  opened/resumed. Reopening refreshes the current date's state; it does not
+  synthesize a separate recurrence occurrence for every date the app was closed.
+
+Backup and restore
+  Backup files are JSON with format "mytaskapp-backup", format version 1,
+  export timestamp, application ID, and data sections for tasks, time off,
+  notes and settings. Restoring replaces the current local data after explicit
+  confirmation; cancellation or invalid backup leaves stored data unchanged.
+  The current app has no persisted settings store, so its settings object is
+  empty unless a settings.json is added in a later version.
+  Backup files are readable JSON and are not encrypted; users should save
+  them only to a location they trust.
 
 Days off
   Users register a single date or inclusive date range as "Sick day" or
@@ -418,22 +479,133 @@ Realistic Planning
   - Progress completion trends are grouped by original planned date and
     completed status. They represent eventual completion of each planned
     cohort, not a count of the date the task was actually completed.
-  - The project has no declared dependency lock, packaged migration framework,
-    external synchronization or automated test suite.
+  - Recurrence and automatic postponement are query-driven rather than
+    background services. They do not execute while Android has suspended or
+    terminated the app. On resume, querying Today applies carry-forward and
+    generates the occurrence due for the current date; it does not recreate
+    every missed historical occurrence.
+  - A resumed app refreshes visible statistics and the calendar, but Android
+    lifecycle, soft-keyboard, back navigation and document-provider behavior
+    require testing on physical Android devices.
+  - The project has no dependency lock, packaged migration framework, external
+    synchronization or automated test suite.
   - The "bugged" directory is a retained legacy snapshot and should not be
     treated as the active implementation.
 
+8. ANDROID PACKAGING AND DISTRIBUTION PREPARATION
+-------------------------------------------------
 
-8. VERIFICATION BASIS
+Application identity and package settings
+  Display name: MyTaskApp.
+  Android application ID: com.anusha2804.mytaskapp, assembled from
+  package.domain=com.anusha2804 and package.name=mytaskapp.
+  Version name: 1.0; initial Android numeric version: 1.
+  Orientation is portrait. The only configured architecture is arm64-v8a.
+  No Android permissions are requested; the app's local JSON data and the
+  Storage Access Framework document picker do not need shared-storage or
+  internet permission.
+
+buildozer.spec
+  Build requirements are python3, Kivy 2.3.1 and pyjnius. Source inclusion is
+  limited to Python/Kivy source and common image/font assets. Legacy source,
+  caches, build output, task JSON files, databases, archives, backups, logs,
+  environment files and signing material are excluded. The app is designed to
+  run offline.
+
+  Buildozer 1.6.0 and Cython 0.29.36 are installed in the cloud build.
+  python-for-android is pinned to v2024.01.21, whose recipes specify Python
+  3.11.5 and Kivy 2.3.1. The Android compile API is 33, minimum API 24,
+  NDK 25b, NDK API 24; Java 17 is used. This pinned toolchain has not yet been
+  validated by an actual APK build.
+
+GitHub Actions workflow
+  .github/workflows/build-android.yml runs on pushes to main and manual
+  workflow_dispatch. It uses ubuntu-22.04, caches Buildozer/Gradle/compiler
+  files, builds a release-variant APK, and uploads it as an Actions artifact
+  retained for 30 days. It does not publish to an app store. The uploaded APK
+  is intended for sideload testing but is signed with the persistent key so
+  subsequent workflow builds can be installed as updates.
+
+Persistent signing
+  The workflow consumes four repository Actions secrets:
+    ANDROID_KEYSTORE_BASE64
+    ANDROID_KEYSTORE_PASSWORD
+    ANDROID_KEY_ALIAS
+    ANDROID_KEY_PASSWORD
+  The keystore is decoded only into the runner's temporary directory and is
+  not part of the repository, APK source, or artifact. Keep an offline
+  encrypted copy of the keystore and its passwords. Losing or replacing that
+  key prevents Android from accepting later APKs as updates to existing
+  installs. Do not rotate the key for this application ID.
+
+  For each update, retain the application ID and signing key, and increment
+  android.numeric_version in buildozer.spec. Keep the display version updated
+  as appropriate. Android normally preserves app-private JSON data across
+  in-place upgrades with the same package and signing certificate; uninstalling
+  first removes that private data, so export a backup before uninstalling.
+
+First build and install
+  1. On Windows, install a JDK that includes keytool. Create the permanent
+     signing key in a private folder, not in the project:
+       keytool -genkeypair -v -keystore mytaskapp-upload.jks -alias mytaskapp -keyalg RSA -keysize 2048 -validity 10000
+     Keep an encrypted offline copy of the keystore and its passwords. Never
+     commit the keystore.
+  2. In PowerShell, Base64-encode the keystore for the GitHub secret:
+       [Convert]::ToBase64String([IO.File]::ReadAllBytes(
+         "C:\private\mytaskapp-upload.jks")) | Set-Clipboard
+     In the private repository, open Settings > Secrets and variables >
+     Actions > New repository secret. Add the clipboard value as
+     ANDROID_KEYSTORE_BASE64; add the keystore password, alias (mytaskapp),
+     and alias password as the other three secrets named above. Clear the
+     clipboard after storing the value.
+  3. Commit and push the intended application and packaging files to the
+     main branch. Do not add the keystore, passwords, personal JSON data or
+     exported backups.
+  4. In GitHub, open Actions > Build Android APK > Run workflow and run it
+     against main. The same workflow also runs on pushes to main. Follow the
+     build job log; a missing/invalid signing secret or toolchain failure
+     makes the run fail with a visible error and the Buildozer log tail.
+  5. When the run succeeds, open its summary, download the
+     MyTaskApp-1.0-android-arm64 artifact, and extract the APK.
+  6. Transfer the APK to the phone using USB or another private method. Open
+     it on the phone and allow the file manager/browser to install unknown
+     apps if Android requests it. Confirm installation and launch MyTaskApp.
+     The first APK and Android device behavior have not yet been verified.
+  7. To update, build with the same package ID and signing key, increment
+     android.numeric_version, download the new artifact, and install it over
+     the existing app. Do not uninstall first if app-private data must remain.
+     Export a backup before troubleshooting or replacing the installation.
+  8. If a build fails, open the failed Actions job and inspect its error and
+     Buildozer log tail; verify all four signing secrets. If Android reports
+     "App not installed", check that the APK uses the same signing key and a
+     higher numeric version than the installed copy. If the app crashes after
+     launch, capture Android device logs (for example with Android Platform
+     Tools/adb logcat) and test the backup/restore flow separately.
+
+  Store distribution is not configured. Before Google Play publication, review
+  current target-API policy, store listing/privacy requirements, accessibility,
+  release signing, and whether to use Play App Signing. An Android App Bundle
+  would require setting android.release_artifact=aab and validating the
+  signed bundle. iOS requires a macOS/Xcode environment, kivy-ios/toolchain
+  configuration, Apple certificates/provisioning and device testing; this
+  project has no iOS build configuration.
+
+
+9. VERIFICATION BASIS
 ---------------------
 The current source was cross-checked across main.py, task_manager.py,
 task_analytics.py, progress_screen.py, planning_screen.py, calendar_screen.py,
-category_screen.py, time_off.py, notes_screen.py, task_data.py, task_widgets.py
-and ui_components.py.
+category_screen.py, time_off.py, notes_screen.py, personal_data_backup.py,
+task_data.py, task_widgets.py and ui_components.py, plus buildozer.spec,
+.gitignore and the GitHub Actions workflow.
 
 Runtime smoke checks in the installed Kivy 2.3.1 / Python 3.11.18 environment
 verified app construction, six-page navigation, task-history persistence,
 manual/automatic postponement records, recurrence occurrence deduplication,
 the planned-versus-on-time example, day-off persistence and statistical
 exclusion, launch reminder thresholds, and Python syntax for active modules.
-No Git commit identifier was available for this documentation build.
+Backup JSON validation/round-trip and atomic notes writes were checked with
+isolated local storage. Android APK compilation, installation, upgrades,
+document-picker read/write, keyboard/Back behavior, pause/resume and rendering
+on a device remain unverified. Current repository HEAD before this uncommitted
+implementation was 5c33c6e3a639fb791305454f4e4bcad0edb1e8f9.

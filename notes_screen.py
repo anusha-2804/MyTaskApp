@@ -177,15 +177,21 @@ class NoteScrollView(ScrollView):
 
 
 class NotesScreen(BoxLayout):
-    def __init__(self, storage_dir, **kwargs):
+    def __init__(
+        self, storage_dir, on_export_backup=None, on_restore_backup=None,
+        **kwargs
+    ):
         super().__init__(orientation="vertical", padding=(dp(8), dp(20)),
                          spacing=dp(14), **kwargs)
         self.storage_path = Path(storage_dir) / NOTES_FILE
+        self.on_export_backup = on_export_backup
+        self.on_restore_backup = on_restore_backup
         self.notes = []
         self.storage_error = ""
         self.drag_touch = None
         self.drag_card = None
         self.drag_target = None
+        self.editing = False
         self.load_notes()
         with self.canvas.before:
             Color(*BACKGROUND)
@@ -218,6 +224,7 @@ class NotesScreen(BoxLayout):
         self.clear_widgets()
 
     def show_note_list(self):
+        self.editing = False
         self.reset_view()
         heading = Label(
             text="Notes",
@@ -236,6 +243,25 @@ class NotesScreen(BoxLayout):
             size_hint_y=None,
             height=dp(48)
         )
+        action_buttons = BoxLayout(
+            size_hint=(None, 1), width=dp(220), spacing=dp(7)
+        )
+        backup_button = Button(
+            text="Backup",
+            font_size=dp(13),
+            color=TEXT,
+            background_normal="",
+            background_down="",
+            background_color=SURFACE
+        )
+        restore_button = Button(
+            text="Restore",
+            font_size=dp(13),
+            color=TEXT,
+            background_normal="",
+            background_down="",
+            background_color=SURFACE
+        )
         add_button = Button(
             text="+",
             size_hint=(None, 1),
@@ -248,7 +274,22 @@ class NotesScreen(BoxLayout):
             background_color=PURPLE
         )
         add_button.bind(on_release=lambda *_: self.edit_note())
-        add_row.add_widget(add_button)
+        if self.on_export_backup:
+            backup_button.bind(
+                on_release=lambda *_: self.on_export_backup()
+            )
+        else:
+            backup_button.disabled = True
+        if self.on_restore_backup:
+            restore_button.bind(
+                on_release=lambda *_: self.on_restore_backup()
+            )
+        else:
+            restore_button.disabled = True
+        action_buttons.add_widget(backup_button)
+        action_buttons.add_widget(restore_button)
+        action_buttons.add_widget(add_button)
+        add_row.add_widget(action_buttons)
         self.add_widget(add_row)
         if self.storage_error:
             error_label = Label(
@@ -323,10 +364,7 @@ class NotesScreen(BoxLayout):
         moved_note = updated_notes.pop(source)
         updated_notes.insert(target, moved_note)
         try:
-            self.storage_path.write_text(
-                json.dumps(updated_notes, ensure_ascii=False, indent=2),
-                encoding="utf-8"
-            )
+            self._write_notes(updated_notes)
         except OSError as error:
             self.storage_error = f"Couldn't reorder notes: {error}"
             self.show_note_list()
@@ -336,6 +374,7 @@ class NotesScreen(BoxLayout):
 
     def edit_note(self, index=None):
         note = self.notes[index] if index is not None else {}
+        self.editing = True
         self.reset_view()
         header = BoxLayout(size_hint_y=None, height=dp(52))
         heading = Label(
@@ -456,16 +495,22 @@ class NotesScreen(BoxLayout):
         else:
             updated_notes[index] = note_data
         try:
-            self.storage_path.parent.mkdir(parents=True, exist_ok=True)
-            self.storage_path.write_text(
-                json.dumps(updated_notes, ensure_ascii=False, indent=2),
-                encoding="utf-8"
-            )
+            self._write_notes(updated_notes)
         except OSError as error:
             status.text = f"Couldn't save note: {error}"
             return
         self.notes = updated_notes
         self.show_note_list()
+
+    def _write_notes(self, notes):
+        self.storage_path.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path = self.storage_path.with_suffix(
+            self.storage_path.suffix + ".tmp"
+        )
+        with temporary_path.open("w", encoding="utf-8") as file:
+            json.dump(notes, file, ensure_ascii=False, indent=2)
+            file.flush()
+        temporary_path.replace(self.storage_path)
 
     def delete_note(self, index):
         updated_notes = [
@@ -473,10 +518,7 @@ class NotesScreen(BoxLayout):
             if note_index != index
         ]
         try:
-            self.storage_path.write_text(
-                json.dumps(updated_notes, ensure_ascii=False, indent=2),
-                encoding="utf-8"
-            )
+            self._write_notes(updated_notes)
         except OSError as error:
             self.storage_error = f"Couldn't delete note: {error}"
             self.show_note_list()

@@ -1,4 +1,3 @@
-
 TASKS = {
 
     "Cleaning Chores": [

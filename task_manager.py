@@ -63,6 +63,27 @@ class TaskManager:
             file.flush()
         temporary_path.replace(cls._storage_path)
 
+    @classmethod
+    def reload_storage(cls):
+        """Reload a validated restore into the shared in-memory task mapping."""
+        if cls._storage_path is None or not cls._storage_path.exists():
+            return
+        with cls._storage_path.open(encoding="utf-8") as file:
+            saved_tasks = json.load(file)
+        if not isinstance(saved_tasks, dict) or any(
+            not isinstance(category, str)
+            or not isinstance(tasks, list)
+            or any(not isinstance(task, dict) for task in tasks)
+            for category, tasks in saved_tasks.items()
+        ):
+            raise ValueError("Saved task data must be a category mapping.")
+        TASKS.clear()
+        TASKS.update(saved_tasks)
+        for category, tasks in TASKS.items():
+            for task in tasks:
+                cls._ensure_history(task, category)
+        cls._save_tasks()
+
     def get_tasks(self, category):
         """Return open category tasks, showing each recurring series once."""
         tasks = TASKS.get(category, [])

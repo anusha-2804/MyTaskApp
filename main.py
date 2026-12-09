@@ -3,6 +3,7 @@ from datetime import date
 
 from kivy.app import App
 from kivy.clock import Clock
+from kivy.core.window import Window
 from kivy.graphics import Color, Ellipse, Line, Rectangle
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
@@ -13,10 +14,12 @@ from kivy.uix.popup import Popup
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.widget import Widget
 from kivy.uix.carousel import Carousel
+from kivy.utils import platform
 
 from calendar_screen import CalendarScreen
 from category_screen import CategoryScreen
 from notes_screen import NotesScreen
+from personal_data_backup import PersonalDataBackup
 from planning_screen import PlanningScreen
 from progress_screen import ProgressTrackerScreen
 from task_data import CATEGORY_COLORS, TASKS
@@ -451,11 +454,20 @@ class TodayTaskScrollView(ScrollView):
 
 class MyTaskApp(App):
     def build(self):
+        if platform == "android":
+            Window.softinput_mode = "resize"
+            Window.bind(on_keyboard=self.handle_back_button)
+            self._back_handler_bound = True
         TaskManager.configure_storage(
             os.path.join(self.user_data_dir, "task_history.json")
         )
         configure_storage(os.path.join(self.user_data_dir, "days_off.json"))
         self.task_manager = TaskManager()
+        self.backup_controller = PersonalDataBackup(
+            self.user_data_dir,
+            on_restored=self.refresh_after_backup_restore,
+            on_message=self.show_backup_message
+        )
         self.root_container = BoxLayout(orientation="vertical")
         self.carousel = Carousel(direction="right", loop=False)
         self.carousel.add_widget(self.build_today_page())
@@ -463,7 +475,12 @@ class MyTaskApp(App):
         self.carousel.add_widget(CalendarScreen(on_tasks_changed=self.refresh_all))
         self.carousel.add_widget(self.build_progress_page())
         self.carousel.add_widget(self.build_planning_page())
-        self.carousel.add_widget(NotesScreen(self.user_data_dir))
+        self.notes_page = NotesScreen(
+            self.user_data_dir,
+            on_export_backup=self.backup_controller.export_backup,
+            on_restore_backup=self.backup_controller.restore_backup
+        )
+        self.carousel.add_widget(self.notes_page)
         self.carousel.bind(index=self.update_navigation)
         self.root_container.add_widget(self.carousel)
         self.root_container.add_widget(self.build_navigation())
@@ -471,6 +488,80 @@ class MyTaskApp(App):
 
     def on_start(self):
         Clock.schedule_once(self.show_launch_reminders, 0.4)
+
+    def on_pause(self):
+        self._paused_on = date.today()
+        return True
+
+    def on_resume(self):
+        paused_on = getattr(self, "_paused_on", None)
+        today = date.today()
+        self.refresh_all()
+        if paused_on is not None and paused_on != today:
+            Clock.schedule_once(self.show_launch_reminders, 0.4)
+
+    def on_stop(self):
+        if getattr(self, "_back_handler_bound", False):
+            Window.unbind(on_keyboard=self.handle_back_button)
+
+    def handle_back_button(self, _window, key, *_args):
+        if key != 27:
+            return False
+        if Window.keyboard_height > 0:
+            return False
+        for child in reversed(Window.children):
+            if isinstance(child, Popup):
+                child.dismiss()
+                return True
+        if self.carousel.index == 1:
+            category_screen = next(
+                (
+                    child for child in self.categories_page.children
+                    if isinstance(child, CategoryScreen)
+                ),
+                None
+            )
+            if category_screen is not None:
+                self.show_categories()
+                return True
+        if self.carousel.index == 5 and self.notes_page.editing:
+            self.notes_page.show_note_list()
+            return True
+        if self.carousel.index != 0:
+            self.show_home()
+            return True
+        return False
+
+    def refresh_after_backup_restore(self):
+        self.notes_page.load_notes()
+        self.notes_page.show_note_list()
+        self.show_categories()
+        self.refresh_all()
+
+    def show_backup_message(self, message):
+        content = BoxLayout(
+            orientation="vertical", spacing=dp(12), padding=dp(16)
+        )
+        label = Label(text=message, color=TEXT, halign="left", valign="middle")
+        label.bind(size=label.setter("text_size"))
+        content.add_widget(label)
+        close_button = Button(
+            text="OK",
+            size_hint_y=None,
+            height=dp(44),
+            background_normal="",
+            background_color=PURPLE,
+            color=TEXT
+        )
+        content.add_widget(close_button)
+        popup = Popup(
+            title="MyTaskApp",
+            content=content,
+            size_hint=(0.9, 0.36),
+            auto_dismiss=True
+        )
+        close_button.bind(on_release=popup.dismiss)
+        popup.open()
 
     def show_launch_reminders(self, *_):
         reminders = overdue_task_reminders()
@@ -568,6 +659,7 @@ class MyTaskApp(App):
             halign="center"
         )
         date_label.bind(size=date_label.setter("text_size"))
+        self.today_date_label = date_label
         page.add_widget(date_label)
         self.today_list = TodayTaskList(on_reorder=self.save_today_order)
         self.today_scroll = TodayTaskScrollView(
@@ -582,6 +674,10 @@ class MyTaskApp(App):
     def refresh_today(self, *_):
         if not hasattr(self, "today_list"):
             return
+        if hasattr(self, "today_date_label"):
+            self.today_date_label.text = date.today().strftime(
+                "%A, %d %B %Y"
+            )
         self.today_list.clear_widgets()
         tasks = self.task_manager.get_tasks_for_date(date.today())
         tasks = sorted(
