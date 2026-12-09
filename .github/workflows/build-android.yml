@@ -52,7 +52,6 @@ jobs:
             echo "::error::Stable Build Tools 36.0.0 installed without executable AIDL."
             exit 1
           fi
-          "$aidl" --version
           echo "$sdk_root/build-tools/36.0.0" >> "$GITHUB_PATH"
 
           mkdir -p "$sdk_root/tools/bin"
