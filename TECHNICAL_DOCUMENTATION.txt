@@ -520,17 +520,27 @@ buildozer.spec
 
   The workflow installs Android command-line tools 16.0 and explicitly
   provisions stable-channel platform-tools, platform API 33 and Build Tools
-  36.0.0 into Buildozer's configured SDK directory. It checks that
-  build-tools/36.0.0/aidl is executable before building. Buildozer 1.6.0's
-  SDK-manager calls are routed through a wrapper that limits package listings
-  and operations to stable channel 0; this avoids the prerelease
-  38.0.0-rc1 package-name parsing failure. SDK files are deliberately omitted
-  from the Actions cache so an old SDK manager or preview package directory
-  cannot be restored. The pinned python-for-android v2024.01.21 Gradle
-  template uses Android Gradle Plugin 8.1.1; its documented compatibility is
-  API 34 maximum and Build Tools 33.0.1 by default. Therefore this workflow
-  retains compile/target API 33; using API 36 as the app's compile/target API
-  requires a separately validated newer python-for-android/Gradle toolchain.
+  36.0.0 into Buildozer's configured SDK directory. ANDROID_HOME,
+  ANDROID_SDK_ROOT and ANDROIDSDK are set to that same directory, and its
+  command-line tools, platform-tools, Build Tools and wrapper directories
+  precede other SDK paths on PATH. The workflow aliases
+  cmdline-tools/latest to cmdline-tools/16.0. Buildozer 1.6.0 invokes
+  tools/bin/sdkmanager; its wrapper limits package listings and operations
+  to stable channel 0, avoiding the prerelease 38.0.0-rc1 package-name
+  parsing failure. python-for-android v2024.01.21 discovers SDK API targets by
+  invoking cmdline-tools/latest/bin/avdmanager (or tools/bin/avdmanager);
+  its error text refers to sdkmanager but its check is for avdmanager. The
+  workflow bootstraps command-line tools into the configured root, then uses
+  that root's sdkmanager for the remaining stable package installs. It
+  verifies both expected executables, AIDL and android.jar before compilation,
+  and exports matching SDK environment variables and PATH entries to the
+  Buildozer step. SDK files are deliberately omitted from the Actions cache so
+  stale SDK-manager files or preview package directories cannot be restored.
+  The pinned python-for-android Gradle template uses Android Gradle Plugin
+  8.1.1; its documented compatibility is API 34 maximum and Build Tools
+  33.0.1 by default. Therefore this workflow retains compile/target API 33;
+  using API 36 as the app's compile/target API requires a separately validated
+  newer python-for-android/Gradle toolchain.
 
 GitHub Actions workflow
   .github/workflows/build-android.yml runs on pushes to main and manual
