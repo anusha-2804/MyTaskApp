@@ -44,6 +44,44 @@ def filter_row(filters, text, width=dp(150)):
     return row
 
 
+def wrapping_label(**kwargs):
+    """A label that wraps to its width and grows to fit its text.
+
+    ``height`` is the minimum height, so short text keeps the layout steady.
+    """
+    min_height = kwargs.pop("height", 0)
+    kwargs["size_hint_y"] = None
+    widget = label(height=min_height, **kwargs)
+    widget.bind(
+        width=lambda w, value: setattr(w, "text_size", (value, None)),
+        texture_size=lambda w, value: setattr(
+            w, "height", max(min_height, value[1])
+        )
+    )
+    return widget
+
+
+def legend_item(text, color):
+    """A coloured square and its caption, drawn rather than typed.
+
+    The app's font has no square glyph, so "■" showed as an empty box.
+    """
+    item = BoxLayout(spacing=dp(6))
+    swatch = Widget(size_hint=(None, None), size=(dp(10), dp(10)))
+    with swatch.canvas:
+        Color(*color)
+        swatch.rect = Rectangle(pos=swatch.pos, size=swatch.size)
+    swatch.bind(pos=lambda w, value: setattr(w.rect, "pos", value))
+    holder = BoxLayout(size_hint_x=None, width=dp(10), padding=(0, dp(6)))
+    holder.add_widget(swatch)
+    caption = label(text=text, color=color, font_size=dp(11), halign="left",
+                    valign="middle")
+    caption.bind(size=caption.setter("text_size"))
+    item.add_widget(holder)
+    item.add_widget(caption)
+    return item
+
+
 def filtered_period_tasks(start, end, category, priority):
     if category != ALL_CATEGORY:
         category = next(
@@ -176,11 +214,10 @@ class PlanningScreen(BoxLayout):
 
     def _build_summary(self):
         card = make_card("Your planning patterns")
-        self.summary_text = label(
+        self.summary_text = wrapping_label(
             text="", font_size=dp(13), halign="left", valign="middle",
             size_hint_y=None, height=dp(60)
         )
-        self.summary_text.bind(size=self.summary_text.setter("text_size"))
         card.add_widget(self.summary_text)
         self.summary_period_filter = self._spinner(
             "summary_period", ("This week", "This month"), "This month"
@@ -235,15 +272,17 @@ class PlanningScreen(BoxLayout):
         )
         card.add_widget(self.plot1_chart)
         legend = BoxLayout(size_hint_y=None, height=dp(22), spacing=dp(10))
-        legend.add_widget(label(text="■ Planned", color=TURQUOISE, font_size=dp(11)))
-        legend.add_widget(label(text="■ Completed on time", color=(0.06, 0.43, 0.45, 1), font_size=dp(11)))
+        legend.add_widget(legend_item("Planned", TURQUOISE))
+        legend.add_widget(legend_item(
+            "Completed on time", (0.06, 0.43, 0.45, 1)
+        ))
         card.add_widget(legend)
-        self.plot1_stats = label(
+        self.plot1_stats = wrapping_label(
             text="", font_size=dp(12), halign="left",
             size_hint_y=None, height=dp(54)
         )
         card.add_widget(self.plot1_stats)
-        self.plot1_insight = label(
+        self.plot1_insight = wrapping_label(
             text="", font_size=dp(12), color=MUTED,
             size_hint_y=None, height=dp(38), halign="left"
         )
@@ -368,7 +407,7 @@ class PlanningScreen(BoxLayout):
             cols=2, spacing=dp(3), size_hint_y=None, height=dp(48)
         )
         card.add_widget(self.plot2_legend)
-        self.plot2_stats = label(
+        self.plot2_stats = wrapping_label(
             text="", size_hint_y=None, height=dp(48), font_size=dp(12),
             halign="left"
         )
@@ -539,7 +578,7 @@ class PlanningScreen(BoxLayout):
         )
         self.plot3_rows.bind(minimum_height=self.plot3_rows.setter("height"))
         card.add_widget(self.plot3_rows)
-        self.plot3_insight = label(
+        self.plot3_insight = wrapping_label(
             text="", color=MUTED, font_size=dp(12),
             size_hint_y=None, height=dp(36), halign="left"
         )
@@ -644,12 +683,12 @@ class PlanningScreen(BoxLayout):
         self.plot4_chart = BoxLayout()
         chart_row.add_widget(self.plot4_chart)
         card.add_widget(chart_row)
-        self.plot4_stats = label(
+        self.plot4_stats = wrapping_label(
             text="", font_size=dp(12), size_hint_y=None,
             height=dp(34), halign="left"
         )
         card.add_widget(self.plot4_stats)
-        self.plot4_insight = label(
+        self.plot4_insight = wrapping_label(
             text="", font_size=dp(12), color=MUTED,
             size_hint_y=None, height=dp(34), halign="left"
         )

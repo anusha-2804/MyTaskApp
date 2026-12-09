@@ -24,8 +24,12 @@ class StarDisplay(Widget):
         self.canvas.clear()
         if not self.stars or self.width <= 0 or self.height <= 0:
             return
-        diameter = min(self.height * 0.85, self.width / 5.2)
-        gap = diameter * 0.08
+        # Size stars so that five always fit the width, with a small margin,
+        # and fewer stars keep the same size.
+        gap_ratio = 0.08
+        diameter = min(self.height * 0.85,
+                       self.width * 0.92 / (5 + 4 * gap_ratio))
+        gap = diameter * gap_ratio
         total = self.stars * diameter + (self.stars - 1) * gap
         x0 = self.x + (self.width - total) / 2
         cy = self.center_y

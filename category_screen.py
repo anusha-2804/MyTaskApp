@@ -90,15 +90,18 @@ class RecurringChoice(BoxLayout):
         self.bind(text=self.update_choices)
         self.update_choices()
 
+    unselected_color = (0.20, 0.13, 0.29, 1)
+    unselected_text = (0.72, 0.66, 0.79, 1)
+
     def update_choices(self, *_):
+        # Only the selected choice is coloured, so it is clear which one is on.
         for choice, button in self.choice_buttons.items():
-            color = self.option_colors[choice]
+            selected = choice == self.text
             button.background_color = (
-                min(color[0] + 0.12, 1),
-                min(color[1] + 0.12, 1),
-                min(color[2] + 0.12, 1),
-                1
-            ) if choice == self.text else color
+                self.option_colors[choice] if selected
+                else self.unselected_color
+            )
+            button.color = (1, 1, 1, 1) if selected else self.unselected_text
 
 
 class PrioritySpinnerOption(ColoredSpinnerOption):
