@@ -4,15 +4,15 @@ from datetime import date
 from kivy.app import App
 from kivy.clock import Clock
 from kivy.core.window import Window
-from kivy.graphics import Color, Ellipse, Line, Rectangle
+from kivy.graphics import Color, Ellipse, Line, Rectangle, RoundedRectangle
 from kivy.metrics import dp
+from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.button import Button
+from kivy.uix.carousel import Carousel
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
-from kivy.uix.widget import Widget
-from kivy.uix.carousel import Carousel
 from kivy.uix.modalview import ModalView
+from kivy.uix.widget import Widget
 from kivy.utils import platform
 
 from calendar_screen import CalendarScreen
@@ -21,9 +21,27 @@ from notes_screen import NotesScreen
 from personal_data_backup import PersonalDataBackup
 from planning_screen import PlanningScreen
 from progress_screen import ProgressTrackerScreen
-from task_data import TASKS, category_color, display_category_name
+from task_data import TASKS, display_category_name
 from task_manager import TaskManager
 from task_widgets import TaskRow
+from theme import (
+    ACCENT,
+    ACCENT_LIGHT,
+    ACCENT_SOFT,
+    BG,
+    BORDER,
+    DIVIDER,
+    NAV_BG,
+    SURFACE,
+    TEXT,
+    TEXT_MUTED,
+    TEXT_SECONDARY,
+    apply_card,
+    apply_solid_bg,
+    category_theme,
+    mix,
+    with_alpha,
+)
 import time_off
 from time_off import (
     configure_storage, elapsed_days_excluding_time_off, is_day_off
@@ -32,11 +50,9 @@ from ui_components import (
     CloseablePopup as Popup, ResponsiveScrollView, RoundedButton
 )
 
-BACKGROUND = (0.09, 0.05, 0.15, 1)
-SURFACE = (0.16, 0.10, 0.24, 1)
-PURPLE = (0.55, 0.36, 0.78, 1)
-TEXT = (0.95, 0.92, 1, 1)
-MUTED = (0.72, 0.66, 0.79, 1)
+BACKGROUND = BG
+PURPLE = ACCENT
+MUTED = TEXT_MUTED
 
 
 def overdue_task_reminders(today=None):
@@ -88,7 +104,9 @@ def overdue_task_reminders(today=None):
     )
 
 
-class IconButton(Button):
+class IconButton(ButtonBehavior, BoxLayout):
+    """Bottom navigation tab with luminous active pill and crisp vector icon."""
+
     def __init__(self, icon, callback, **kwargs):
         labels = {
             "today": "Today",
@@ -99,237 +117,419 @@ class IconButton(Button):
             "notes": "Notes"
         }
         super().__init__(
-            text=labels.get(icon, ""),
-            background_normal="",
-            background_down="",
-            background_color=(0, 0, 0, 0),
-            font_size=dp(9),
-            halign="center",
-            valign="bottom",
+            orientation="vertical",
+            padding=(dp(2), dp(4), dp(2), dp(4)),
+            spacing=dp(2),
             **kwargs
         )
         self.icon = icon
-        self.icon_color = MUTED
-        self.bind(pos=self.redraw_icon, size=self.redraw_icon)
-        self.bind(size=lambda *_: setattr(self, "text_size", self.size))
-        self.text_size = self.size
+        self.active = False
+        self.icon_color = TEXT_MUTED
+
+        self.icon_area = Widget(size_hint_y=1)
+        self.icon_area.bind(pos=self.redraw_icon, size=self.redraw_icon)
+        self.add_widget(self.icon_area)
+
+        self.caption = Label(
+            text=labels.get(icon, ""),
+            color=TEXT_MUTED,
+            font_size=dp(10),
+            size_hint_y=None,
+            height=dp(14),
+            halign="center",
+            valign="middle",
+        )
+        self.caption.bind(size=self.caption.setter("text_size"))
+        self.add_widget(self.caption)
+
         self.bind(on_release=lambda *_: callback())
         self.redraw_icon()
 
+    def set_active(self, active):
+        self.active = active
+        self.icon_color = ACCENT_LIGHT if active else TEXT_MUTED
+        self.caption.color = ACCENT_LIGHT if active else TEXT_MUTED
+        self.caption.bold = active
+        self.redraw_icon()
+
+    def on_state(self, _instance, value):
+        self.opacity = 0.72 if value == "down" else 1.0
+
     def redraw_icon(self, *_):
-        self.canvas.after.clear()
-        if self.width <= 0 or self.height <= 0:
+        area = self.icon_area
+        area.canvas.clear()
+        if area.width <= 0 or area.height <= 0:
             return
-        cx, cy = self.center_x, self.center_y + dp(8)
-        size = min(dp(18), self.width * 0.3, self.height * 0.32)
-        with self.canvas.after:
+        cx, cy = area.center_x, area.center_y
+        size = min(dp(11), area.width * 0.24, area.height * 0.34)
+        with area.canvas:
+            if self.active:
+                pill_w = min(area.width - dp(4), dp(46))
+                pill_h = min(area.height - dp(2), dp(30))
+                Color(*ACCENT_SOFT)
+                RoundedRectangle(
+                    pos=(cx - pill_w / 2, cy - pill_h / 2),
+                    size=(pill_w, pill_h),
+                    radius=[pill_h / 2],
+                )
             Color(*self.icon_color)
-            if self.icon == "tasks":
-                for offset in (-size * 0.55, 0, size * 0.55):
+            if self.icon == "today":
+                # Refined home silhouette
+                Line(
+                    points=(
+                        cx - size * 1.05, cy + size * 0.05,
+                        cx, cy + size * 0.95,
+                        cx + size * 1.05, cy + size * 0.05,
+                    ),
+                    width=dp(1.7),
+                    cap="round",
+                    joint="round",
+                )
+                Line(
+                    points=(
+                        cx - size * 0.76, cy + size * 0.12,
+                        cx - size * 0.76, cy - size * 0.85,
+                        cx + size * 0.76, cy - size * 0.85,
+                        cx + size * 0.76, cy + size * 0.12,
+                    ),
+                    width=dp(1.6),
+                    cap="round",
+                    joint="round",
+                )
+                Line(
+                    points=(
+                        cx - size * 0.22, cy - size * 0.85,
+                        cx - size * 0.22, cy - size * 0.22,
+                        cx + size * 0.22, cy - size * 0.22,
+                        cx + size * 0.22, cy - size * 0.85,
+                    ),
+                    width=dp(1.4),
+                    cap="round",
+                    joint="round",
+                )
+            elif self.icon == "tasks":
+                for offset in (-size * 0.60, 0, size * 0.60):
                     y = cy + offset
-                    Line(points=(cx - size * 0.78, y, cx - size * 0.58, y - size * 0.16,
-                                 cx - size * 0.34, y + size * 0.2), width=dp(1.7))
-                    Line(points=(cx - size * 0.12, y, cx + size * 0.78, y),
-                         width=dp(1.7))
-            elif self.icon == "today":
-                Line(points=(cx - size, cy, cx, cy + size * 0.85,
-                             cx + size, cy), width=dp(1.8))
-                Line(points=(cx - size * 0.72, cy - size * 0.2,
-                             cx - size * 0.72, cy - size,
-                             cx + size * 0.72, cy - size,
-                             cx + size * 0.72, cy - size * 0.2),
-                     width=dp(1.8), close=True)
-                Line(rectangle=(cx - size * 0.22, cy - size,
-                                size * 0.44, size * 0.62),
-                     width=dp(1.5))
+                    Line(
+                        points=(
+                            cx - size * 0.92, y + size * 0.02,
+                            cx - size * 0.70, y - size * 0.20,
+                            cx - size * 0.36, y + size * 0.24,
+                        ),
+                        width=dp(1.6),
+                        cap="round",
+                        joint="round",
+                    )
+                    Line(
+                        points=(cx - size * 0.08, y, cx + size * 0.92, y),
+                        width=dp(1.7),
+                        cap="round",
+                    )
             elif self.icon == "calendar":
                 Line(
-                    points=(cx - size, cy - size * 0.82,
-                            cx + size, cy - size * 0.82,
-                            cx + size, cy + size * 0.82,
-                            cx - size, cy + size * 0.82),
-                    width=dp(1.7),
-                    close=True
+                    rounded_rectangle=(
+                        cx - size * 0.92,
+                        cy - size * 0.84,
+                        size * 1.84,
+                        size * 1.60,
+                        dp(3.5),
+                    ),
+                    width=dp(1.6),
                 )
-                Line(points=(cx - size, cy + size * 0.28,
-                             cx + size, cy + size * 0.28), width=dp(1.7))
-                for offset in (-size * 0.48, size * 0.48):
-                    Line(points=(cx + offset, cy + size * 0.98,
-                                 cx + offset, cy + size * 0.62), width=dp(1.7))
-                for x_offset in (-size * 0.45, 0, size * 0.45):
-                    for y_offset in (-size * 0.18, -size * 0.52):
-                        Ellipse(pos=(cx + x_offset - dp(1.2),
-                                     cy + y_offset - dp(1.2)),
-                                size=(dp(2.4), dp(2.4)))
+                Line(
+                    points=(
+                        cx - size * 0.92, cy + size * 0.26,
+                        cx + size * 0.92, cy + size * 0.26,
+                    ),
+                    width=dp(1.5),
+                )
+                for offset in (-size * 0.46, size * 0.46):
+                    Line(
+                        points=(
+                            cx + offset, cy + size * 0.98,
+                            cx + offset, cy + size * 0.56,
+                        ),
+                        width=dp(1.7),
+                        cap="round",
+                    )
+                for x_offset in (-size * 0.44, 0, size * 0.44):
+                    for y_offset in (-size * 0.14, -size * 0.50):
+                        Ellipse(
+                            pos=(cx + x_offset - dp(1.3), cy + y_offset - dp(1.3)),
+                            size=(dp(2.6), dp(2.6)),
+                        )
             elif self.icon == "progress":
-                Line(points=(cx - size, cy - size, cx - size, cy + size,
-                             cx + size, cy + size), width=dp(1.7))
-                for x_offset, bar_height in ((-size * 0.52, size * 0.7),
-                                             (0, size * 1.25),
-                                             (size * 0.52, size * 0.95)):
-                    Line(points=(cx + x_offset, cy - size * 0.86,
-                                 cx + x_offset, cy - size * 0.86 + bar_height),
-                         width=dp(3))
+                Line(
+                    points=(
+                        cx - size * 0.92, cy + size * 0.86,
+                        cx - size * 0.92, cy - size * 0.84,
+                        cx + size * 0.96, cy - size * 0.84,
+                    ),
+                    width=dp(1.6),
+                    cap="round",
+                    joint="round",
+                )
+                for x_offset, bar_height in (
+                    (-size * 0.42, size * 0.68),
+                    (size * 0.08, size * 1.28),
+                    (size * 0.58, size * 0.96),
+                ):
+                    Line(
+                        points=(
+                            cx + x_offset, cy - size * 0.64,
+                            cx + x_offset, cy - size * 0.64 + bar_height,
+                        ),
+                        width=dp(2.6),
+                        cap="round",
+                    )
             elif self.icon == "planning":
                 Line(
-                    points=(cx - size * 0.78, cy + size * 0.62,
-                            cx + size * 0.78, cy + size * 0.62,
-                            cx + size * 0.78, cy - size * 0.72,
-                            cx - size * 0.78, cy - size * 0.72),
-                    width=dp(1.6), close=True
+                    rounded_rectangle=(
+                        cx - size * 0.86,
+                        cy - size * 0.82,
+                        size * 1.72,
+                        size * 1.64,
+                        dp(4),
+                    ),
+                    width=dp(1.6),
                 )
-                Line(points=(cx - size * 0.42, cy + size * 0.20,
-                             cx - size * 0.08, cy - size * 0.12,
-                             cx + size * 0.48, cy + size * 0.30),
-                     width=dp(1.8))
+                Line(
+                    points=(
+                        cx - size * 0.42, cy + size * 0.02,
+                        cx - size * 0.08, cy - size * 0.34,
+                        cx + size * 0.48, cy + size * 0.34,
+                    ),
+                    width=dp(1.8),
+                    cap="round",
+                    joint="round",
+                )
             elif self.icon == "notes":
-                Line(points=(
-                    cx - size * 0.68, cy - size,
-                    cx + size * 0.25, cy - size,
-                    cx + size * 0.68, cy - size * 0.56,
-                    cx + size * 0.68, cy + size,
-                    cx - size * 0.68, cy + size
-                ), width=dp(1.7), close=True)
-                Line(points=(
-                    cx + size * 0.25, cy - size,
-                    cx + size * 0.25, cy - size * 0.56,
-                    cx + size * 0.68, cy - size * 0.56
-                ), width=dp(1.5))
-                for y_offset in (size * 0.35, 0, -size * 0.35):
-                    Line(points=(cx - size * 0.38, cy + y_offset,
-                                 cx + size * 0.38, cy + y_offset),
-                         width=dp(1.2))
-            elif self.icon in ("left", "right"):
-                direction = -1 if self.icon == "left" else 1
-                Line(points=(cx + direction * size * 0.45, cy + size * 0.75,
-                             cx - direction * size * 0.35, cy,
-                             cx + direction * size * 0.45, cy - size * 0.75),
-                     width=dp(2), joint="miter")
+                Line(
+                    points=(
+                        cx - size * 0.72, cy - size * 0.92,
+                        cx + size * 0.28, cy - size * 0.92,
+                        cx + size * 0.74, cy - size * 0.46,
+                        cx + size * 0.74, cy + size * 0.92,
+                        cx - size * 0.72, cy + size * 0.92,
+                    ),
+                    width=dp(1.6),
+                    close=True,
+                    joint="round",
+                )
+                Line(
+                    points=(
+                        cx + size * 0.28, cy - size * 0.92,
+                        cx + size * 0.28, cy - size * 0.46,
+                        cx + size * 0.74, cy - size * 0.46,
+                    ),
+                    width=dp(1.4),
+                    joint="round",
+                )
+                for y_offset in (size * 0.40, size * 0.02, -size * 0.36):
+                    Line(
+                        points=(
+                            cx - size * 0.38, cy + y_offset,
+                            cx + (size * 0.14 if y_offset < 0 else size * 0.38), cy + y_offset,
+                        ),
+                        width=dp(1.3),
+                        cap="round",
+                    )
 
 
-class CategoryTile(Button):
-    def __init__(self, category, illustration, tile_color):
+class CategoryTile(ButtonBehavior, BoxLayout):
+    """Elevated jewel-toned rounded category card with icon badge and count."""
+
+    def __init__(self, category, illustration, open_count=0, **kwargs):
         super().__init__(
+            orientation="vertical",
+            padding=(dp(16), dp(16), dp(16), dp(14)),
+            spacing=dp(8),
+            **kwargs
+        )
+        self.category = category
+        self.illustration = illustration
+        card_bg, accent = category_theme(category)
+        self._base_bg = card_bg
+        self._accent = accent
+        border_col = with_alpha(mix(BORDER, accent, 0.45), 0.72)
+
+        with self.canvas.before:
+            self._border_color = Color(*border_col)
+            self._border_rect = RoundedRectangle(
+                pos=self.pos, size=self.size, radius=[dp(20)]
+            )
+            self._bg_color = Color(*card_bg)
+            self._bg_rect = RoundedRectangle(
+                pos=self.pos, size=self.size, radius=[dp(19)]
+            )
+        self.bind(pos=self._sync_bg, size=self._sync_bg)
+
+        self.icon_widget = Widget(size_hint_y=1)
+        self.icon_widget.bind(pos=self.redraw_illustration, size=self.redraw_illustration)
+        self.add_widget(self.icon_widget)
+
+        title = Label(
             text=display_category_name(category),
             color=TEXT,
-            font_name="Roboto",
-            font_size=dp(17),
+            font_size=dp(16),
             bold=True,
-            halign="center",
+            size_hint_y=None,
+            height=dp(24),
+            halign="left",
             valign="bottom",
-            background_normal="",
-            background_down="",
-            background_color=tile_color
+            shorten=True,
+            shorten_from="right",
         )
-        self.illustration = illustration
-        self.bind(pos=self.redraw_illustration, size=self.redraw_illustration)
-        self.bind(size=self.layout_text)
-        self.layout_text()
-        self.redraw_illustration()
+        title.bind(size=title.setter("text_size"))
+        self.add_widget(title)
 
-    def layout_text(self, *_):
-        self.text_size = (max(0, self.width - dp(16)), self.height * 0.42)
+        count_text = (
+            f"{open_count} open task{'s' if open_count != 1 else ''}"
+            if open_count
+            else "All caught up"
+        )
+        subtitle = Label(
+            text=count_text,
+            color=with_alpha(mix(TEXT_SECONDARY, accent, 0.30), 0.92),
+            font_size=dp(12),
+            size_hint_y=None,
+            height=dp(18),
+            halign="left",
+            valign="top",
+        )
+        subtitle.bind(size=subtitle.setter("text_size"))
+        self.add_widget(subtitle)
+
+    def _sync_bg(self, *_):
+        bw = dp(1)
+        self._border_rect.pos = self.pos
+        self._border_rect.size = self.size
+        if self.width > bw * 2 and self.height > bw * 2:
+            self._bg_rect.pos = (self.x + bw, self.y + bw)
+            self._bg_rect.size = (self.width - bw * 2, self.height - bw * 2)
+        else:
+            self._bg_rect.pos = self.pos
+            self._bg_rect.size = self.size
+
+    def on_state(self, _instance, value):
+        self._bg_color.rgba = (
+            mix(self._base_bg, (1, 1, 1, 1), 0.08)
+            if value == "down"
+            else self._base_bg
+        )
 
     def redraw_illustration(self, *_):
-        self.canvas.after.clear()
-        if self.width <= 0 or self.height <= 0:
+        w = self.icon_widget
+        w.canvas.clear()
+        if w.width <= 0 or w.height <= 0:
             return
-        cx = self.center_x
-        cy = self.y + self.height * 0.69
-        size = min(dp(20), self.width * 0.17, self.height * 0.18)
-        with self.canvas.after:
-            Color(0.98, 0.95, 1, 0.95)
+        badge_d = min(dp(50), w.height * 0.86, w.width * 0.45)
+        cx = w.x + badge_d / 2
+        cy = w.center_y + dp(2)
+        size = badge_d * 0.34
+        with w.canvas:
+            Color(*with_alpha(self._accent, 0.18))
+            Ellipse(pos=(cx - badge_d / 2, cy - badge_d / 2), size=(badge_d, badge_d))
+            Color(*with_alpha(self._accent, 0.42))
+            Line(circle=(cx, cy, badge_d / 2), width=dp(1))
+            Color(*self._accent)
             if self.illustration == "sparkle":
-                bottle_x = cx - size * 0.72
-                Line(points=(
-                    bottle_x - size * 0.25, cy - size * 0.72,
-                    bottle_x - size * 0.30, cy + size * 0.35,
-                    bottle_x - size * 0.16, cy + size * 0.55,
-                    bottle_x + size * 0.24, cy + size * 0.55,
-                    bottle_x + size * 0.34, cy + size * 0.38,
-                    bottle_x + size * 0.29, cy - size * 0.72,
-                    bottle_x - size * 0.25, cy - size * 0.72
-                ), width=dp(1.7), close=True)
-                Line(points=(
-                    bottle_x - size * 0.17, cy - size * 0.72,
-                    bottle_x - size * 0.12, cy - size * 0.98,
-                    bottle_x + size * 0.26, cy - size * 0.98,
-                    bottle_x + size * 0.42, cy - size * 0.85,
-                    bottle_x + size * 0.70, cy - size * 0.85,
-                    bottle_x + size * 0.70, cy - size * 0.68,
-                    bottle_x + size * 0.31, cy - size * 0.68
-                ), width=dp(1.7), close=True)
-                Line(points=(bottle_x + size * 0.70, cy - size * 0.78,
-                             bottle_x + size * 0.93, cy - size * 0.78),
-                     width=dp(1.4))
-                for x, y, radius in (
-                    (cx + size * 0.65, cy, size * 0.78),
-                    (cx + size * 0.08, cy - size * 0.30, size * 0.34)
+                # Clean four-point sparkle stars
+                for ox, oy, r in (
+                    (-size * 0.15, size * 0.05, size * 0.88),
+                    (size * 0.65, size * 0.65, size * 0.34),
+                    (size * 0.62, -size * 0.58, size * 0.28),
                 ):
-                    Line(points=(x, y + radius, x, y - radius), width=dp(2))
-                    Line(points=(x - radius, y, x + radius, y), width=dp(2))
-                    Line(points=(x - radius * 0.55, y - radius * 0.55,
-                                 x + radius * 0.55, y + radius * 0.55), width=dp(1.5))
-                    Line(points=(x - radius * 0.55, y + radius * 0.55,
-                                 x + radius * 0.55, y - radius * 0.55), width=dp(1.5))
+                    px, py = cx + ox, cy + oy
+                    Line(
+                        points=(px, py - r, px, py + r),
+                        width=dp(1.8),
+                        cap="round",
+                    )
+                    Line(
+                        points=(px - r, py, px + r, py),
+                        width=dp(1.8),
+                        cap="round",
+                    )
+                    d = r * 0.42
+                    Line(
+                        points=(px - d, py - d, px + d, py + d),
+                        width=dp(1.3),
+                        cap="round",
+                    )
+                    Line(
+                        points=(px - d, py + d, px + d, py - d),
+                        width=dp(1.3),
+                        cap="round",
+                    )
             elif self.illustration == "finance":
-                for offset_x, offset_y in (
-                    (-size * 0.20, -size * 0.12),
-                    (size * 0.14, size * 0.10)
-                ):
-                    x = cx + offset_x
-                    y = cy + offset_y
-                    Line(rectangle=(
-                        x - size * 0.78, y - size * 0.42,
-                        size * 1.56, size * 0.84
-                    ), width=dp(1.8))
-                    Line(ellipse=(
-                        x - size * 0.22, y - size * 0.22,
-                        size * 0.44, size * 0.44
-                    ), width=dp(1.4))
-                    for side in (-1, 1):
-                        Line(points=(
-                            x + side * size * 0.58, y - size * 0.20,
-                            x + side * size * 0.58, y + size * 0.20
-                        ), width=dp(1.2))
+                Line(
+                    rounded_rectangle=(
+                        cx - size * 0.92, cy - size * 0.58,
+                        size * 1.84, size * 1.16, dp(3.5),
+                    ),
+                    width=dp(1.7),
+                )
+                Line(circle=(cx, cy, size * 0.28), width=dp(1.5))
+                for side in (-1, 1):
+                    Line(
+                        points=(
+                            cx + side * size * 0.62, cy - size * 0.22,
+                            cx + side * size * 0.62, cy + size * 0.22,
+                        ),
+                        width=dp(1.4),
+                        cap="round",
+                    )
             elif self.illustration == "bag":
-                Line(points=(cx - size, cy + size * 0.7,
-                             cx + size, cy + size * 0.7,
-                             cx + size * 0.86, cy - size * 0.7,
-                             cx - size * 0.86, cy - size * 0.7),
-                     width=dp(1.8), close=True)
-                Line(points=(cx - size * 0.48, cy + size * 0.75,
-                             cx - size * 0.35, cy + size * 1.12,
-                             cx + size * 0.35, cy + size * 1.12,
-                             cx + size * 0.48, cy + size * 0.75),
-                     width=dp(2))
+                Line(
+                    points=(
+                        cx - size * 0.84, cy + size * 0.48,
+                        cx + size * 0.84, cy + size * 0.48,
+                        cx + size * 0.72, cy - size * 0.82,
+                        cx - size * 0.72, cy - size * 0.82,
+                    ),
+                    width=dp(1.7),
+                    close=True,
+                    joint="round",
+                )
+                Line(
+                    points=(
+                        cx - size * 0.40, cy + size * 0.48,
+                        cx - size * 0.30, cy + size * 0.96,
+                        cx + size * 0.30, cy + size * 0.96,
+                        cx + size * 0.40, cy + size * 0.48,
+                    ),
+                    width=dp(1.7),
+                    cap="round",
+                    joint="round",
+                )
             elif self.illustration == "wellness":
-                Line(circle=(cx, cy, size * 0.92), width=dp(1.8))
-                for eye_x in (-size * 0.34, size * 0.34):
-                    eye_points = []
-                    for step in range(7):
-                        t = -1 + step / 3
-                        eye_points.extend((
-                            cx + eye_x + t * size * 0.14,
-                            cy + size * 0.12 + (1 - t * t) * size * 0.10
-                        ))
-                    Line(points=eye_points, width=dp(1.8))
+                Line(circle=(cx, cy, size * 0.86), width=dp(1.7))
+                for eye_x in (-size * 0.30, size * 0.30):
+                    Ellipse(
+                        pos=(cx + eye_x - dp(1.8), cy + size * 0.14 - dp(1.8)),
+                        size=(dp(3.6), dp(3.6)),
+                    )
                 smile_points = []
                 for step in range(9):
                     t = -1 + step / 4
                     smile_points.extend((
-                        cx + t * size * 0.40,
-                        cy - size * 0.18 - (1 - t * t) * size * 0.20
+                        cx + t * size * 0.38,
+                        cy - size * 0.14 - (1 - t * t) * size * 0.22,
                     ))
-                Line(points=smile_points, width=dp(1.8))
+                Line(points=smile_points, width=dp(1.7), cap="round")
             else:
-                for offset in (-size * 0.65, 0, size * 0.65):
+                for offset in (-size * 0.56, 0, size * 0.56):
                     y = cy + offset
-                    Line(rectangle=(cx - size, y - size * 0.2,
-                                    size * 0.4, size * 0.4),
-                         width=dp(1.6))
-                    Line(points=(cx - size * 0.35, y,
-                                 cx + size, y), width=dp(1.8))
+                    Ellipse(
+                        pos=(cx - size * 0.86, y - dp(2.2)),
+                        size=(dp(4.4), dp(4.4)),
+                    )
+                    Line(
+                        points=(cx - size * 0.34, y, cx + size * 0.86, y),
+                        width=dp(1.8),
+                        cap="round",
+                    )
 
 
 def is_mouse_wheel(touch):
@@ -387,7 +587,7 @@ class TodayTaskList(GridLayout):
 
 class TodayTaskDragHandle(Widget):
     def __init__(self, task_list, row, **kwargs):
-        super().__init__(size_hint_x=None, width=dp(42), **kwargs)
+        super().__init__(size_hint_x=None, width=dp(24), **kwargs)
         self.task_list = task_list
         self.row = row
         self.bind(pos=self.redraw_handle, size=self.redraw_handle)
@@ -395,13 +595,15 @@ class TodayTaskDragHandle(Widget):
     def redraw_handle(self, *_):
         self.canvas.clear()
         with self.canvas:
-            Color(*MUTED)
+            Color(*with_alpha(TEXT_MUTED, 0.72))
             for row in range(3):
                 for column in range(2):
                     Ellipse(
-                        pos=(self.x + dp(12) + column * dp(8),
-                             self.center_y - dp(9) + row * dp(8)),
-                        size=(dp(3), dp(3))
+                        pos=(
+                            self.x + dp(5) + column * dp(7),
+                            self.center_y - dp(8) + row * dp(7),
+                        ),
+                        size=(dp(3), dp(3)),
                     )
 
     def on_touch_down(self, touch):
@@ -430,13 +632,13 @@ class TodayTaskRow(BoxLayout):
             orientation="horizontal",
             spacing=dp(4),
             size_hint_y=None,
-            height=dp(76),
+            height=dp(74),
             **kwargs
         )
         self.task = task
         self.drag_handle = TodayTaskDragHandle(task_list, self)
         self.add_widget(self.drag_handle)
-        self.add_widget(TaskRow(task, on_open))
+        self.add_widget(TaskRow(task, on_open, height=dp(74)))
 
 
 class TodayTaskScrollView(ResponsiveScrollView):
@@ -445,10 +647,6 @@ class TodayTaskScrollView(ResponsiveScrollView):
         self.task_list = task_list
 
     def on_touch_down(self, touch):
-        # Start a drag straight away when the press is on a drag handle, so
-        # the ScrollView does not treat the vertical movement as a scroll.
-        # Rows live in the scrolled content, so the touch must be converted
-        # into content coordinates first.
         if self.collide_point(*touch.pos) and not is_mouse_wheel(touch):
             local_x, local_y = self.to_local(*touch.pos)
             for row in self.task_list.ordered_rows:
@@ -478,6 +676,7 @@ class MyTaskApp(App):
             on_message=self.show_backup_message
         )
         self.root_container = BoxLayout(orientation="vertical")
+        apply_solid_bg(self.root_container, BG)
         self.carousel = Carousel(direction="right", loop=False)
         self.progress_page = None
         self.planning_page = None
@@ -492,7 +691,10 @@ class MyTaskApp(App):
             on_restore_backup=self.backup_controller.restore_backup
         )
         self.carousel.add_widget(self.notes_page)
-        self.carousel.bind(index=self.update_navigation)
+        self.carousel.bind(
+            index=self.update_navigation,
+            current_slide=self.update_navigation,
+        )
         self.root_container.add_widget(self.carousel)
         self.root_container.add_widget(self.build_navigation())
         return self.root_container
@@ -576,24 +778,28 @@ class MyTaskApp(App):
 
     def show_backup_message(self, message):
         content = BoxLayout(
-            orientation="vertical", spacing=dp(12), padding=dp(16)
+            orientation="vertical", spacing=dp(14), padding=(dp(16), dp(8), dp(16), dp(14))
         )
-        label = Label(text=message, color=TEXT, halign="left", valign="middle")
+        label = Label(
+            text=message,
+            color=TEXT_SECONDARY,
+            font_size=dp(15),
+            halign="left",
+            valign="middle",
+        )
         label.bind(size=label.setter("text_size"))
         content.add_widget(label)
-        close_button = Button(
+        close_button = RoundedButton(
             text="OK",
             size_hint_y=None,
-            height=dp(44),
-            background_normal="",
-            background_color=PURPLE,
-            color=TEXT
+            height=dp(46),
+            bg_color=ACCENT,
         )
         content.add_widget(close_button)
         popup = Popup(
             title="MyTaskApp",
             content=content,
-            size_hint=(0.9, 0.36),
+            size_hint=(0.88, 0.36),
             auto_dismiss=True
         )
         close_button.bind(on_release=popup.dismiss)
@@ -621,35 +827,28 @@ class MyTaskApp(App):
                     "consider choosing one manageable next step."
                 )
         content = BoxLayout(
-            orientation="vertical", spacing=dp(12), padding=dp(18)
+            orientation="vertical", spacing=dp(14), padding=(dp(16), dp(8), dp(16), dp(14))
         )
-        content.add_widget(Label(
-            text="A gentle check-in",
-            color=TEXT, font_size=dp(20), bold=True,
-            size_hint_y=None, height=dp(34)
-        ))
         message = Label(
             text="\n\n".join(messages),
-            color=TEXT, font_size=dp(15),
-            halign="left", valign="middle"
+            color=TEXT_SECONDARY,
+            font_size=dp(15),
+            halign="left",
+            valign="top",
         )
         message.bind(size=message.setter("text_size"))
         content.add_widget(message)
-        close_button = Button(
+        close_button = RoundedButton(
             text="Got it",
             size_hint_y=None,
-            height=dp(44),
-            background_normal="",
-            background_color=PURPLE,
-            color=TEXT
+            height=dp(46),
+            bg_color=ACCENT,
         )
         content.add_widget(close_button)
         popup = Popup(
-            title="",
+            title="A gentle check-in",
             content=content,
-            size_hint=(0.9, 0.72),
-            background_color=SURFACE,
-            separator_height=0,
+            size_hint=(0.90, 0.68),
             auto_dismiss=False
         )
         close_button.bind(on_release=popup.dismiss)
@@ -659,52 +858,87 @@ class MyTaskApp(App):
     def make_page():
         page = BoxLayout(
             orientation="vertical",
-            padding=dp(20),
+            padding=(dp(18), dp(18), dp(18), dp(12)),
             spacing=dp(14)
         )
-        with page.canvas.before:
-            Color(*BACKGROUND)
-            page.background_rect = Rectangle(pos=page.pos, size=page.size)
-        page.bind(
-            pos=lambda widget, value: setattr(widget.background_rect, "pos", value),
-            size=lambda widget, value: setattr(widget.background_rect, "size", value)
-        )
+        apply_solid_bg(page, BG)
         return page
 
     def build_today_page(self):
         page = self.make_page()
-        heading = Label(
-            text="Here's Your Day Ahead Today!",
-            color=TEXT,
-            font_name="Roboto",
-            font_size=dp(31),
+
+        # Refined left-aligned mobile header + live task count pill
+        header = BoxLayout(
+            orientation="horizontal",
+            size_hint_y=None,
+            height=dp(64),
+            spacing=dp(10),
+        )
+        title_col = BoxLayout(orientation="vertical", spacing=dp(2))
+        date_label = Label(
+            text=date.today().strftime("%A, %d %B %Y").upper(),
+            color=ACCENT_LIGHT,
+            font_size=dp(11),
             bold=True,
             size_hint_y=None,
-            height=dp(82),
-            halign="center",
-            valign="middle"
-        )
-        heading.bind(size=heading.setter("text_size"))
-        page.add_widget(heading)
-        date_label = Label(
-            text=date.today().strftime("%A, %d %B %Y"),
-            color=MUTED,
-            font_size=dp(17),
-            size_hint_y=None,
-            height=dp(28),
-            halign="center"
+            height=dp(18),
+            halign="left",
+            valign="middle",
         )
         date_label.bind(size=date_label.setter("text_size"))
         self.today_date_label = date_label
-        page.add_widget(date_label)
-        add_button = RoundedButton(
-            text="+ Add a Task",
-            bg_color=PURPLE,
+        title_col.add_widget(date_label)
+
+        heading = Label(
+            text="Your Day Ahead",
+            color=TEXT,
+            font_size=dp(28),
+            bold=True,
             size_hint_y=None,
-            height=dp(44)
+            height=dp(38),
+            halign="left",
+            valign="middle",
+        )
+        heading.bind(size=heading.setter("text_size"))
+        title_col.add_widget(heading)
+        header.add_widget(title_col)
+
+        badge_holder = BoxLayout(
+            size_hint=(None, 1),
+            width=dp(88),
+            padding=(0, dp(16), 0, dp(14)),
+        )
+        self.today_count_badge = Label(
+            text="0 tasks",
+            color=ACCENT_LIGHT,
+            font_size=dp(12),
+            bold=True,
+            halign="center",
+            valign="middle",
+        )
+        self.today_count_badge.bind(size=self.today_count_badge.setter("text_size"))
+        apply_card(
+            self.today_count_badge,
+            bg=ACCENT_SOFT,
+            border=with_alpha(ACCENT_LIGHT, 0.35),
+            radius=dp(14),
+            border_width=dp(1),
+        )
+        badge_holder.add_widget(self.today_count_badge)
+        header.add_widget(badge_holder)
+        page.add_widget(header)
+
+        add_button = RoundedButton(
+            text="+  Add a Task",
+            bg_color=ACCENT,
+            radius=dp(15),
+            font_size=dp(15),
+            size_hint_y=None,
+            height=dp(48),
         )
         add_button.bind(on_release=lambda *_: self.show_today_add_task())
         page.add_widget(add_button)
+
         self.today_list = TodayTaskList(on_reorder=self.save_today_order)
         self.today_scroll = TodayTaskScrollView(
             self.today_list, do_scroll_x=False
@@ -731,7 +965,7 @@ class MyTaskApp(App):
         if hasattr(self, "today_date_label"):
             self.today_date_label.text = date.today().strftime(
                 "%A, %d %B %Y"
-            )
+            ).upper()
         self.today_list.clear_widgets()
         tasks = self.task_manager.get_tasks_for_date(date.today())
         tasks = sorted(
@@ -741,14 +975,41 @@ class MyTaskApp(App):
                 indexed[1][1].get("today_order", indexed[0])
             )
         )
+        if hasattr(self, "today_count_badge"):
+            count = len(tasks)
+            self.today_count_badge.text = (
+                f"{count} task{'s' if count != 1 else ''}"
+            )
         if not tasks:
             self.today_list.set_rows([])
-            self.today_list.add_widget(Label(
-                text="No tasks scheduled for today.",
-                color=MUTED,
+            empty = BoxLayout(
+                orientation="vertical",
+                padding=dp(24),
+                spacing=dp(6),
                 size_hint_y=None,
-                height=dp(60)
-            ))
+                height=dp(116),
+            )
+            apply_card(empty, bg=SURFACE, border=BORDER, radius=dp(18))
+            t1 = Label(
+                text="All clear for today",
+                color=TEXT,
+                font_size=dp(17),
+                bold=True,
+                halign="center",
+                valign="middle",
+            )
+            t1.bind(size=t1.setter("text_size"))
+            t2 = Label(
+                text="Tap + Add a Task to schedule something.",
+                color=TEXT_MUTED,
+                font_size=dp(13),
+                halign="center",
+                valign="middle",
+            )
+            t2.bind(size=t2.setter("text_size"))
+            empty.add_widget(t1)
+            empty.add_widget(t2)
+            self.today_list.add_widget(empty)
             return
         rows = []
         for _, (category, task) in tasks:
@@ -769,22 +1030,44 @@ class MyTaskApp(App):
 
     def show_categories(self):
         self.categories_page.clear_widgets()
+        header = BoxLayout(
+            orientation="vertical",
+            size_hint_y=None,
+            height=dp(58),
+            spacing=dp(2),
+        )
         heading = Label(
             text="Task Tracker",
             color=TEXT,
-            font_size=dp(26),
+            font_size=dp(28),
             bold=True,
             size_hint_y=None,
-            height=dp(48)
+            height=dp(36),
+            halign="left",
+            valign="middle",
         )
-        self.categories_page.add_widget(heading)
+        heading.bind(size=heading.setter("text_size"))
+        sub = Label(
+            text="Choose a category to view or add tasks",
+            color=TEXT_SECONDARY,
+            font_size=dp(13),
+            size_hint_y=None,
+            height=dp(20),
+            halign="left",
+            valign="middle",
+        )
+        sub.bind(size=sub.setter("text_size"))
+        header.add_widget(heading)
+        header.add_widget(sub)
+        self.categories_page.add_widget(header)
+
         scroll = ResponsiveScrollView(do_scroll_x=False)
         grid = GridLayout(
             cols=2,
             spacing=dp(12),
-            padding=dp(4),
+            padding=(0, dp(4), 0, dp(8)),
             size_hint_y=None,
-            row_default_height=dp(150),
+            row_default_height=dp(146),
             row_force_default=True
         )
         grid.bind(minimum_height=grid.setter("height"))
@@ -796,16 +1079,17 @@ class MyTaskApp(App):
             "Miscellaneous Chores": "list",
         }
         for category in TASKS:
-            button = CategoryTile(
+            open_count = len(self.task_manager.get_tasks(category))
+            tile = CategoryTile(
                 category,
                 illustrations.get(category, "list"),
-                category_color(category)
+                open_count=open_count,
             )
-            button.bind(
+            tile.bind(
                 on_release=lambda *_args, name=category:
                 self.open_category(name)
             )
-            grid.add_widget(button)
+            grid.add_widget(tile)
         scroll.add_widget(grid)
         self.categories_page.add_widget(scroll)
 
@@ -828,17 +1112,27 @@ class MyTaskApp(App):
     def build_navigation(self):
         bar = BoxLayout(
             size_hint_y=None,
-            height=dp(62),
-            spacing=dp(8),
-            padding=(dp(10), dp(6))
+            height=dp(66),
+            spacing=dp(2),
+            padding=(dp(8), dp(4), dp(8), dp(6))
         )
         with bar.canvas.before:
-            Color(*SURFACE)
+            Color(*NAV_BG)
             bar.background_rect = Rectangle(pos=bar.pos, size=bar.size)
-        bar.bind(
-            pos=lambda widget, value: setattr(widget.background_rect, "pos", value),
-            size=lambda widget, value: setattr(widget.background_rect, "size", value)
-        )
+        with bar.canvas.after:
+            Color(*DIVIDER)
+            bar.top_line = Rectangle(
+                pos=(bar.x, bar.top - dp(1)),
+                size=(bar.width, dp(1)),
+            )
+
+        def _sync_bar(*_):
+            bar.background_rect.pos = bar.pos
+            bar.background_rect.size = bar.size
+            bar.top_line.pos = (bar.x, bar.top - dp(1))
+            bar.top_line.size = (bar.width, dp(1))
+
+        bar.bind(pos=_sync_bar, size=_sync_bar)
         self.nav_buttons = []
         for icon, page_index in (
             ("today", 0),
@@ -867,9 +1161,7 @@ class MyTaskApp(App):
             self.planning_page = PlanningScreen()
             self.planning_placeholder.add_widget(self.planning_page)
         for button, page_index in getattr(self, "nav_buttons", []):
-            button.icon_color = PURPLE if self.carousel.index == page_index else MUTED
-            button.color = button.icon_color
-            button.redraw_icon()
+            button.set_active(self.carousel.index == page_index)
 
     def show_task_info(self, category, task):
         task_screen = CategoryScreen(
@@ -881,6 +1173,13 @@ class MyTaskApp(App):
 
     def refresh_all(self, *_):
         self.refresh_today()
+        if hasattr(self, "categories_page"):
+            showing_category = any(
+                isinstance(child, CategoryScreen)
+                for child in self.categories_page.children
+            )
+            if not showing_category:
+                self.show_categories()
         if self.progress_page is not None:
             self.progress_page.refresh()
         if self.planning_page is not None:
@@ -890,6 +1189,7 @@ class MyTaskApp(App):
 
     def show_home(self):
         self.carousel.load_slide(self.carousel.slides[0])
+
 
 if __name__ == "__main__":
     MyTaskApp().run()
