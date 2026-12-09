@@ -1,15 +1,13 @@
-# SelfOrgApp
+Main.py was retrieved after being accidentally lost with local changes made. Hence it is an experimental version.
 
-An offline-first Kivy task planner for Windows and Android.
+Changes made:
+- fixed sensitivity to angle of scrolling vertically
+- fixed speed of sensitivity to scrolling
+- fixed speed of reloading app
+- fixed "open note" button in note page
+- fixed calendar size
+- fixed "save days off" button
+- UI changes to - pop up screen - Sick days and vacation
+- new app icon - buildozer specs
+- changed to readme
 
-
-## Android builds
-
-The Android package configuration is in `buildozer.spec`; the GitHub Actions
-workflow is `.github/workflows/build-android.yml`.
-
-Personal data is stored in Kivy's application-specific data directory. On the
-Notes page, **Backup** and **Restore** use Windows file dialogs or Android's
-system document picker to save/read a JSON backup outside that private
-directory. Preserve the same Android application ID and signing key when
-installing updates over an existing copy so its private data remains available.
