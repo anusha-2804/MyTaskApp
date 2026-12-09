@@ -9,35 +9,21 @@ from kivy.uix.label import Label
 from kivy.uix.widget import Widget
 
 from storage import atomic_write_json, load_json
-from theme import (
-    ACCENT,
-    BG,
-    BORDER,
-    BORDER_STRONG,
-    DANGER,
-    NOTE_THEMES,
-    SURFACE,
-    SURFACE_RAISED,
-    TEXT,
-    TEXT_MUTED,
-    TEXT_ON_ACCENT,
-    TEXT_SECONDARY,
-    apply_card,
-    apply_solid_bg,
-    mix,
-    with_alpha,
-)
+import theme as T
+from theme import apply_card, apply_solid_bg, mix, with_alpha
 from ui_components import (
     CloseablePopup as Popup,
+    IconTextButton,
     ResponsiveScrollView,
     RoundedButton,
     StyledTextInput,
     VectorIconButton,
+    chip_button,
+    draw_icon,
+    headline_label,
+    mono_label,
 )
 
-BACKGROUND = BG
-PURPLE = ACCENT
-MUTED = TEXT_MUTED
 NOTES_FILE = "notes.json"
 
 
@@ -58,6 +44,94 @@ def _format_preview(content, max_lines=5, max_chars=130):
     return text + ("…" if truncated else "")
 
 
+def _bullet_lines(content):
+    return [
+        line for line in content.splitlines()
+        if line.lstrip().startswith(("- ", "* ", "• "))
+    ]
+
+
+def note_summary(content):
+    """Cadence card footer: "4 items" for lists, "Note" for prose."""
+    count = len(_bullet_lines(content))
+    if count:
+        return f"{count} item{'s' if count != 1 else ''}"
+    return "Note" if content.strip() else "Empty"
+
+
+def cadence_preview(content, max_lines=6):
+    """Preview text with list dashes shown as bullets."""
+    lines = []
+    for line in content.strip().splitlines():
+        stripped = line.lstrip()
+        if stripped.startswith(("- ", "* ")):
+            stripped = "• " + stripped[2:]
+        lines.append(stripped)
+    truncated = len(lines) > max_lines
+    text = "\n".join(lines[:max_lines])
+    return (text + ("…" if truncated else "")) if text else "Empty note"
+
+
+def estimated_preview_lines(text, chars_per_line=19):
+    return sum(max(1, -(-len(line) // chars_per_line)) for line in text.splitlines())
+
+
+class CadenceNoteCard(ButtonBehavior, BoxLayout):
+    """Cadence note card: title with grip, bullet preview, mono summary."""
+
+    def __init__(self, note, index, screen, **kwargs):
+        super().__init__(
+            orientation="vertical",
+            padding=(dp(16), dp(14), dp(10), dp(14)),
+            spacing=dp(6),
+            size_hint_y=None,
+            **kwargs,
+        )
+        self.note_index = index
+        self.screen = screen
+        self._bg, *_ = apply_card(self, bg=T.SURFACE, no_border=True, radius=T.RADIUS_CARD)
+
+        heading = BoxLayout(size_hint_y=None, height=dp(26), spacing=dp(4))
+        title = Label(
+            text=note["title"].strip() or "Untitled note",
+            color=T.TEXT,
+            font_name=T.FONT_DISPLAY,
+            font_size=dp(16),
+            halign="left",
+            valign="middle",
+            shorten=True,
+            shorten_from="right",
+        )
+        title.bind(size=title.setter("text_size"))
+        heading.add_widget(title)
+        grip = NoteDragGrip(screen, self)
+        heading.add_widget(grip)
+        self.add_widget(heading)
+
+        preview_text = cadence_preview(note["content"])
+        preview = Label(
+            text=preview_text,
+            color=T.TEXT_SECONDARY,
+            font_size=dp(14),
+            line_height=1.3,
+            halign="left",
+            valign="top",
+        )
+        preview.bind(size=preview.setter("text_size"))
+        self.add_widget(preview)
+        self.add_widget(mono_label(
+            note_summary(note["content"]), dp(12), size_hint_y=None, height=dp(18),
+            padding=(0, 0),
+        ))
+        self.drag_grip = grip
+        lines = min(7, estimated_preview_lines(preview_text))
+        self.height = dp(14 + 26 + 6 + 6 + 18 + 14 + 6) + lines * dp(21)
+        self.bind(on_release=lambda *_: screen.edit_note(self.note_index))
+
+    def on_state(self, _instance, value):
+        self._bg.rgba = T.SURFACE_RAISED if value == "down" else T.SURFACE
+
+
 class NoteCard(ButtonBehavior, BoxLayout):
     """Rounded dark note card with top accent bar, title, and multi-line preview."""
 
@@ -71,9 +145,9 @@ class NoteCard(ButtonBehavior, BoxLayout):
             **kwargs,
         )
         self.note_index = index
-        card_bg, accent = NOTE_THEMES[index % len(NOTE_THEMES)]
+        card_bg, accent = T.NOTE_THEMES[index % len(T.NOTE_THEMES)]
         self._base_bg = card_bg
-        border_col = with_alpha(mix(BORDER, accent, 0.40), 0.72)
+        border_col = with_alpha(mix(T.BORDER, accent, 0.40), 0.72)
 
         with self.canvas.before:
             self._border_color = Color(*border_col)
@@ -95,7 +169,7 @@ class NoteCard(ButtonBehavior, BoxLayout):
         heading = BoxLayout(size_hint_y=None, height=dp(30), spacing=dp(4))
         title = Label(
             text=note["title"].strip() or "Untitled Note",
-            color=TEXT,
+            color=T.TEXT,
             font_size=dp(16),
             bold=True,
             halign="left",
@@ -112,7 +186,7 @@ class NoteCard(ButtonBehavior, BoxLayout):
         has_content = bool(note["content"].strip())
         preview = Label(
             text=_format_preview(note["content"]),
-            color=TEXT_SECONDARY if has_content else TEXT_MUTED,
+            color=T.TEXT_SECONDARY if has_content else T.TEXT_MUTED,
             font_size=dp(13),
             line_height=1.28,
             halign="left",
@@ -154,7 +228,11 @@ class NoteDragGrip(Widget):
     def redraw(self, *_):
         self.canvas.clear()
         with self.canvas:
-            Color(*with_alpha(TEXT_SECONDARY, 0.55))
+            if T.IS_CADENCE:
+                Color(*T.OUTLINE)
+                draw_icon("drag", self.center_x, self.center_y, dp(7))
+                return
+            Color(*with_alpha(T.TEXT_SECONDARY, 0.55))
             dot_size = dp(2.8)
             for row in range(3):
                 for column in range(2):
@@ -197,7 +275,7 @@ class NoteScrollView(ResponsiveScrollView):
             local_x, local_y = self.to_local(*touch.pos)
             for card in self.screen.note_list.children:
                 if (
-                    isinstance(card, NoteCard)
+                    isinstance(card, (NoteCard, CadenceNoteCard))
                     and card.drag_grip.collide_point(local_x, local_y)
                 ):
                     self.screen.begin_note_drag(card, card.drag_grip, touch)
@@ -208,14 +286,16 @@ class NoteScrollView(ResponsiveScrollView):
 class NotesScreen(BoxLayout):
     def __init__(
         self, storage_dir, on_export_backup=None, on_restore_backup=None,
-        **kwargs
+        on_choose_design=None, **kwargs
     ):
         super().__init__(
             orientation="vertical",
-            padding=(dp(16), dp(16), dp(16), dp(12)),
-            spacing=dp(14),
+            padding=(dp(20), dp(20), dp(20), dp(12))
+            if T.IS_CADENCE else (dp(16), dp(16), dp(16), dp(12)),
+            spacing=dp(12) if T.IS_CADENCE else dp(14),
             **kwargs,
         )
+        self.on_choose_design = on_choose_design
         self.storage_path = Path(storage_dir) / NOTES_FILE
         self.on_export_backup = on_export_backup
         self.on_restore_backup = on_restore_backup
@@ -227,7 +307,7 @@ class NotesScreen(BoxLayout):
         self.drag_target = None
         self.editing = False
         self.load_notes()
-        apply_solid_bg(self, BG)
+        apply_solid_bg(self, T.BG)
         self.show_note_list()
 
     def load_notes(self):
@@ -259,11 +339,14 @@ class NotesScreen(BoxLayout):
     def show_note_list(self):
         self.editing = False
         self.reset_view()
+        if T.IS_CADENCE:
+            self.show_note_list_cadence()
+            return
 
         header = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(8))
         heading = Label(
             text="Notes",
-            color=TEXT,
+            color=T.TEXT,
             font_size=dp(28),
             bold=True,
             halign="left",
@@ -272,38 +355,66 @@ class NotesScreen(BoxLayout):
         heading.bind(size=heading.setter("text_size"))
         header.add_widget(heading)
 
+        design_button = RoundedButton(
+            text="Design",
+            size_hint=(None, None),
+            size=(dp(62), dp(36)),
+            pos_hint={"center_y": 0.5},
+            font_size=dp(12),
+            bg_color=T.SURFACE_RAISED,
+            text_color=T.ACCENT_LIGHT,
+            border_color=T.BORDER,
+            radius=dp(11),
+        )
+        self._bind_design_button(design_button)
         backup_button = RoundedButton(
             text="Backup",
             size_hint=(None, None),
-            size=(dp(68), dp(36)),
+            size=(dp(62), dp(36)),
             pos_hint={"center_y": 0.5},
             font_size=dp(12),
-            bg_color=SURFACE_RAISED,
-            text_color=TEXT_SECONDARY,
-            border_color=BORDER,
+            bg_color=T.SURFACE_RAISED,
+            text_color=T.TEXT_SECONDARY,
+            border_color=T.BORDER,
             radius=dp(11),
         )
         restore_button = RoundedButton(
             text="Restore",
             size_hint=(None, None),
-            size=(dp(68), dp(36)),
+            size=(dp(62), dp(36)),
             pos_hint={"center_y": 0.5},
             font_size=dp(12),
-            bg_color=SURFACE_RAISED,
-            text_color=TEXT_SECONDARY,
-            border_color=BORDER,
+            bg_color=T.SURFACE_RAISED,
+            text_color=T.TEXT_SECONDARY,
+            border_color=T.BORDER,
             radius=dp(11),
         )
         add_button = VectorIconButton(
             icon="plus",
             size=(dp(38), dp(38)),
             pos_hint={"center_y": 0.5},
-            bg_color=ACCENT,
-            icon_color=TEXT_ON_ACCENT,
+            bg_color=T.ACCENT,
+            icon_color=T.TEXT_ON_ACCENT,
             border_color=None,
             radius=dp(12),
         )
         add_button.bind(on_release=lambda *_: self.edit_note())
+        self._bind_backup_buttons(backup_button, restore_button)
+
+        header.add_widget(design_button)
+        header.add_widget(backup_button)
+        header.add_widget(restore_button)
+        header.add_widget(add_button)
+        self.add_widget(header)
+        self._add_status_and_notes(add_button)
+
+    def _bind_design_button(self, button):
+        if self.on_choose_design:
+            button.bind(on_release=lambda *_: self.on_choose_design())
+        else:
+            button.disabled = True
+
+    def _bind_backup_buttons(self, backup_button, restore_button):
         if self.on_export_backup:
             backup_button.bind(on_release=lambda *_: self.on_export_backup())
         else:
@@ -313,17 +424,37 @@ class NotesScreen(BoxLayout):
         else:
             restore_button.disabled = True
 
-        header.add_widget(backup_button)
-        header.add_widget(restore_button)
-        header.add_widget(add_button)
+    def show_note_list_cadence(self):
+        header = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(6))
+        header.add_widget(headline_label("Notes", dp(28)))
+        design_button = chip_button("Design", pos_hint={"center_y": 0.5})
+        backup_button = chip_button("Backup", pos_hint={"center_y": 0.5})
+        restore_button = chip_button("Restore", pos_hint={"center_y": 0.5})
+        for chip in (design_button, backup_button, restore_button):
+            chip.set_bg_color(T.SURFACE)
+        self._bind_design_button(design_button)
+        self._bind_backup_buttons(backup_button, restore_button)
+        add_button = VectorIconButton(
+            icon="plus",
+            size=(dp(36), dp(36)),
+            pos_hint={"center_y": 0.5},
+            bg_color=T.ACCENT,
+            icon_color=T.TEXT_ON_ACCENT,
+            border_color=None,
+        )
+        add_button.bind(on_release=lambda *_: self.edit_note())
+        for widget in (design_button, backup_button, restore_button, add_button):
+            header.add_widget(widget)
         self.add_widget(header)
+        self._add_status_and_notes(add_button)
 
+    def _add_status_and_notes(self, add_button):
         message = self.storage_error or self.status_message
         self.status_message = ""
         if message:
             error_label = Label(
                 text=message,
-                color=DANGER,
+                color=T.DANGER,
                 font_size=dp(13),
                 size_hint_y=None,
                 height=dp(44),
@@ -343,8 +474,8 @@ class NotesScreen(BoxLayout):
             spacing=dp(12),
             padding=(0, dp(2), 0, dp(8)),
             size_hint_y=None,
-            row_default_height=card_height,
-            row_force_default=True,
+            row_default_height=dp(60) if T.IS_CADENCE else card_height,
+            row_force_default=not T.IS_CADENCE,
         )
         self.note_list.bind(minimum_height=self.note_list.setter("height"))
         scroll.add_widget(self.note_list)
@@ -359,10 +490,10 @@ class NotesScreen(BoxLayout):
                 size_hint_y=None,
                 height=dp(116),
             )
-            apply_card(empty, bg=SURFACE, border=BORDER, radius=dp(18))
+            apply_card(empty, bg=T.SURFACE, border=T.BORDER, radius=T.RADIUS_CARD)
             t1 = Label(
                 text="No notes yet",
-                color=TEXT,
+                color=T.TEXT,
                 font_size=dp(16),
                 bold=True,
                 halign="center",
@@ -371,7 +502,7 @@ class NotesScreen(BoxLayout):
             t1.bind(size=t1.setter("text_size"))
             t2 = Label(
                 text="Tap + to jot down an idea or checklist.",
-                color=TEXT_MUTED,
+                color=T.TEXT_MUTED,
                 font_size=dp(13),
                 halign="center",
                 valign="middle",
@@ -383,6 +514,16 @@ class NotesScreen(BoxLayout):
             self.note_list.add_widget(empty)
             return
 
+        if T.IS_CADENCE:
+            cards = [CadenceNoteCard(note, index, self) for index, note in enumerate(self.notes)]
+            # Cards in a row share the taller card's height.
+            for start in range(0, len(cards), 2):
+                pair = cards[start:start + 2]
+                tallest = max(card.height for card in pair)
+                for card in pair:
+                    card.height = tallest
+                    self.note_list.add_widget(card)
+            return
         for index, note in enumerate(self.notes):
             card = NoteCard(note, index, self)
             card.size_hint = (1, None)
@@ -411,7 +552,10 @@ class NotesScreen(BoxLayout):
 
     def note_index_at(self, position):
         for widget in self.walk():
-            if isinstance(widget, NoteCard) and widget.collide_point(*position):
+            if (
+                isinstance(widget, (NoteCard, CadenceNoteCard))
+                and widget.collide_point(*position)
+            ):
                 return widget.note_index
         return None
 
@@ -432,21 +576,24 @@ class NotesScreen(BoxLayout):
         note = self.notes[index] if index is not None else {}
         self.editing = True
         self.reset_view()
+        if T.IS_CADENCE:
+            self.edit_note_cadence(index, note)
+            return
 
         header = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(12))
         back_button = VectorIconButton(
             icon="left",
             size=(dp(40), dp(40)),
-            bg_color=SURFACE_RAISED,
-            icon_color=TEXT,
-            border_color=BORDER,
+            bg_color=T.SURFACE_RAISED,
+            icon_color=T.TEXT,
+            border_color=T.BORDER,
             pos_hint={"center_y": 0.5},
         )
         back_button.bind(on_release=lambda *_: self.show_note_list())
         header.add_widget(back_button)
         heading = Label(
             text="Edit Note" if index is not None else "New Note",
-            color=TEXT,
+            color=T.TEXT,
             font_size=dp(21),
             bold=True,
             halign="left",
@@ -470,9 +617,9 @@ class NotesScreen(BoxLayout):
         toolbar = BoxLayout(size_hint_y=None, height=dp(38), spacing=dp(10))
         list_button = RoundedButton(
             text="+ List Item",
-            bg_color=SURFACE_RAISED,
-            text_color=TEXT,
-            border_color=BORDER_STRONG,
+            bg_color=T.SURFACE_RAISED,
+            text_color=T.TEXT,
+            border_color=T.BORDER_STRONG,
             radius=dp(11),
             font_size=dp(13),
             size_hint_x=None,
@@ -481,7 +628,7 @@ class NotesScreen(BoxLayout):
         toolbar.add_widget(list_button)
         hint_lbl = Label(
             text="Write freely, or add bullet points.",
-            color=TEXT_MUTED,
+            color=T.TEXT_MUTED,
             font_size=dp(12.5),
             halign="left",
             valign="middle",
@@ -508,7 +655,7 @@ class NotesScreen(BoxLayout):
 
         status = Label(
             text="",
-            color=DANGER,
+            color=T.DANGER,
             font_size=dp(13),
             size_hint_y=None,
             height=dp(18),
@@ -518,16 +665,16 @@ class NotesScreen(BoxLayout):
         actions = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(10))
         done_button = RoundedButton(
             text="Save Note",
-            bg_color=ACCENT,
+            bg_color=T.ACCENT,
             radius=dp(14),
         )
         actions.add_widget(done_button)
         if index is not None:
             delete_button = RoundedButton(
                 text="Delete",
-                bg_color=mix(SURFACE_RAISED, DANGER, 0.24),
-                text_color=mix(TEXT, DANGER, 0.60),
-                border_color=with_alpha(DANGER, 0.55),
+                bg_color=mix(T.SURFACE_RAISED, T.DANGER, 0.24),
+                text_color=mix(T.TEXT, T.DANGER, 0.60),
+                border_color=with_alpha(T.DANGER, 0.55),
                 radius=dp(14),
                 size_hint_x=0.62,
             )
@@ -537,6 +684,104 @@ class NotesScreen(BoxLayout):
             )
         self.add_widget(actions)
 
+        done_button.bind(
+            on_release=lambda *_: self.save_note(
+                index, title_input.text.strip(), body_input.text, status
+            )
+        )
+
+    def edit_note_cadence(self, index, note):
+        from ui_components import primary_pill
+
+        header = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(12))
+        back_button = VectorIconButton(
+            icon="left",
+            size=(dp(40), dp(40)),
+            bg_color=T.SURFACE_RAISED,
+            icon_color=T.TEXT,
+            border_color=None,
+            pos_hint={"center_y": 0.5},
+        )
+        back_button.bind(on_release=lambda *_: self.show_note_list())
+        header.add_widget(back_button)
+        header.add_widget(headline_label("Notes", dp(24)))
+        done_button = primary_pill("Done", height=dp(38), pos_hint={"center_y": 0.5})
+        header.add_widget(done_button)
+        self.add_widget(header)
+
+        title_input = StyledTextInput(
+            text=note.get("title", ""),
+            hint_text="Note title",
+            multiline=False,
+            size_hint_y=None,
+            height=dp(54),
+            font_size=dp(20),
+            font_name=T.FONT_DISPLAY,
+            padding=(dp(2), dp(14)),
+        )
+        self.add_widget(title_input)
+
+        toolbar = BoxLayout(size_hint_y=None, height=dp(30), spacing=dp(10))
+        list_button = chip_button("+  Add list item", pos_hint={"center_y": 0.5})
+        list_button.color = T.TEXT
+        toolbar.add_widget(list_button)
+        hint_lbl = Label(
+            text="Write freely or add items",
+            color=T.TEXT_SECONDARY,
+            font_size=dp(11),
+            halign="right",
+            valign="middle",
+        )
+        hint_lbl.bind(size=hint_lbl.setter("text_size"))
+        toolbar.add_widget(hint_lbl)
+        self.add_widget(toolbar)
+
+        body_card = BoxLayout(orientation="vertical", padding=(0, dp(6), 0, dp(12)), spacing=dp(8))
+        apply_card(body_card, bg=T.SURFACE, no_border=True, radius=T.RADIUS_CARD)
+        body_input = StyledTextInput(
+            text=note.get("content", ""),
+            hint_text="Start writing...",
+            multiline=True,
+            font_size=dp(16),
+            padding=(dp(2), dp(10)),
+            line_spacing=dp(6),
+        )
+        body_card.add_widget(body_input)
+
+        status = Label(
+            text="",
+            color=T.DANGER,
+            font_size=dp(13),
+            size_hint_y=None,
+            height=dp(18),
+        )
+        if index is not None:
+            divider = Widget(size_hint_y=None, height=dp(1))
+            with divider.canvas:
+                Color(*T.DIVIDER)
+                divider._line = RoundedRectangle(pos=divider.pos, size=divider.size)
+            divider.bind(
+                pos=lambda w, *_: setattr(w._line, "pos", (w.x + dp(16), w.y)),
+                size=lambda w, *_: setattr(w._line, "size", (w.width - dp(32), dp(1))),
+            )
+            body_card.add_widget(divider)
+            actions = BoxLayout(size_hint_y=None, height=dp(40), padding=(dp(16), 0))
+            actions.add_widget(Widget())
+            delete_button = IconTextButton(
+                "Delete note", "trash", T.ERROR_CONTAINER, T.ON_ERROR_CONTAINER,
+                pos_hint={"center_y": 0.5},
+            )
+            delete_button.bind(on_release=lambda *_: self.confirm_delete_note(index))
+            actions.add_widget(delete_button)
+            body_card.add_widget(actions)
+        self.add_widget(body_card)
+        self.add_widget(status)
+
+        def add_list_item(*_):
+            body_input.insert_text("\n- ")
+            body_input.focus = True
+
+        list_button.bind(on_release=add_list_item)
         done_button.bind(
             on_release=lambda *_: self.save_note(
                 index, title_input.text.strip(), body_input.text, status
@@ -573,7 +818,7 @@ class NotesScreen(BoxLayout):
         title = self.notes[index]["title"].strip() or "Untitled Note"
         question = Label(
             text=f'Delete "{title}"?\n\nThis cannot be undone.',
-            color=TEXT_SECONDARY,
+            color=T.TEXT_SECONDARY,
             font_size=dp(15),
             halign="center",
             valign="middle",
@@ -583,14 +828,14 @@ class NotesScreen(BoxLayout):
         buttons = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(10))
         cancel_button = RoundedButton(
             text="Cancel",
-            bg_color=SURFACE_RAISED,
-            text_color=TEXT,
-            border_color=BORDER,
+            bg_color=T.SURFACE_RAISED,
+            text_color=T.TEXT,
+            border_color=T.BORDER,
         )
         delete_button = RoundedButton(
             text="Delete",
-            bg_color=DANGER,
-            text_color=TEXT_ON_ACCENT,
+            bg_color=T.ERROR_CONTAINER,
+            text_color=T.ON_ERROR_CONTAINER,
         )
         buttons.add_widget(cancel_button)
         buttons.add_widget(delete_button)

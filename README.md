@@ -21,6 +21,26 @@ A task has a name, an Eisenhower priority (urgent / important), 1–5 stars,
 an optional date, optional repetition every N days, and an optional "push
 unfinished tasks to the next day" setting.
 
+## Designs
+
+The app has two designs; switch with **Design** on the Notes page. The
+choice is saved in `settings.json` and applied immediately.
+
+- **Midnight Iris**: violet accents on bordered, jewel-toned cards.
+- **Cadence**: the calm editorial redesign made with Google Stitch:
+  indigo-ink surfaces, coral primary actions, borderless grouped lists, mono
+  dates and counts. On Today, tap a task's circle to mark it done.
+
+Cadence uses Manrope, Instrument Sans and Red Hat Mono when their static
+TTF files are in `fonts/` (`Manrope-Bold.ttf`, `Manrope-SemiBold.ttf`,
+`InstrumentSans-Regular.ttf`, `InstrumentSans-SemiBold.ttf`,
+`RedHatMono-Medium.ttf`); without them it falls back to Kivy's Roboto.
+
+Design tokens live in `theme.py`. Read them as `theme.NAME` when building a
+widget (not `from theme import NAME`, which would freeze the value of the
+design active at import time); Cadence-only building blocks are in
+`cadence_widgets.py`.
+
 ## Run it on your computer
 
 Install [uv](https://docs.astral.sh/uv/), then from this folder:

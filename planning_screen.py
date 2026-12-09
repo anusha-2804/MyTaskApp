@@ -8,7 +8,7 @@ from kivy.uix.gridlayout import GridLayout
 from kivy.uix.widget import Widget
 
 from progress_screen import (
-    HorizontalProgress, label, make_card
+    HorizontalProgress, chip_row, chip_spinner, label, make_card
 )
 from task_analytics import (
     PRIORITIES, completion_date, in_range_tasks, is_on_time, planning_periods,
@@ -16,26 +16,15 @@ from task_analytics import (
     trend_periods
 )
 from task_data import PRIORITY_COLORS, TASKS, display_category_name
-from theme import (
-    ACCENT,
-    BG,
-    BORDER,
-    DIVIDER,
-    SURFACE_ELEVATED,
-    SURFACE_RAISED,
-    TEAL,
-    TEXT,
-    TEXT_MUTED,
-    TEXT_SECONDARY,
-    apply_card,
-    apply_solid_bg,
-    with_alpha,
-)
+import theme as T
+from theme import apply_card, apply_solid_bg, with_alpha
 from time_off import count_non_day_off_days, is_day_off
 from ui_components import (
     CloseablePopup as Popup,
     ResponsiveScrollView,
     StyledSpinner,
+    headline_label,
+    mono_label,
 )
 
 ALL_CATEGORY = "All categories"
@@ -50,7 +39,7 @@ def filter_row(filters, text):
     row = BoxLayout(size_hint_y=None, height=dp(38), spacing=dp(10))
     cap = label(
         text=text,
-        color=TEXT_MUTED,
+        color=T.TEXT_MUTED,
         font_size=dp(12.5),
         bold=True,
         size_hint_x=None,
@@ -93,7 +82,7 @@ def legend_item(text, color):
     dot.bind(pos=lambda w, value: setattr(w._c, "pos", value))
     caption = label(
         text=text,
-        color=TEXT_SECONDARY,
+        color=T.TEXT_SECONDARY,
         font_size=dp(11.5),
         halign="left",
         valign="middle",
@@ -140,23 +129,45 @@ class GroupedBars(Widget):
         base = self.y
         scale = max(dp(2), self.height)
         r = min(dp(4), bar_w / 2)
+        if T.IS_CADENCE:
+            self._redraw_cadence()
+            return
         with self.canvas:
             # Subtle background rails for both bars
-            Color(*with_alpha(SURFACE_RAISED, 0.55))
+            Color(*with_alpha(T.SURFACE_RAISED, 0.55))
             RoundedRectangle(pos=(left, base), size=(bar_w, scale), radius=[r])
             RoundedRectangle(pos=(left + bar_w + gap, base), size=(bar_w, scale), radius=[r])
             if self.planned > 0:
                 h = max(bar_w, scale * min(self.planned, self.maximum) / self.maximum)
-                Color(*ACCENT)
+                Color(*T.ACCENT)
                 RoundedRectangle(pos=(left, base), size=(bar_w, min(scale, h)), radius=[r])
             if self.on_time > 0:
                 h = max(bar_w, scale * min(self.on_time, self.maximum) / self.maximum)
-                Color(*TEAL)
+                Color(*T.TEAL)
                 RoundedRectangle(
                     pos=(left + bar_w + gap, base),
                     size=(bar_w, min(scale, h)),
                     radius=[r],
                 )
+
+
+    def _redraw_cadence(self):
+        """Stitch: one rounded rail per day, mint for planned, lavender on time."""
+        bar_w = max(dp(10), min(dp(14), self.width * 0.42))
+        x = self.center_x - bar_w / 2
+        r = bar_w / 2
+        scale = max(dp(2), self.height)
+        with self.canvas:
+            Color(*T.SURFACE_RAISED)
+            RoundedRectangle(pos=(x, self.y), size=(bar_w, scale), radius=[r])
+            if self.planned > 0:
+                h = max(bar_w, scale * min(self.planned, self.maximum) / self.maximum)
+                Color(*T.TEAL)
+                RoundedRectangle(pos=(x, self.y), size=(bar_w, min(scale, h)), radius=[r])
+            if self.on_time > 0:
+                h = max(bar_w, scale * min(self.on_time, self.maximum) / self.maximum)
+                Color(*T.SECONDARY)
+                RoundedRectangle(pos=(x, self.y), size=(bar_w, min(scale, h)), radius=[r])
 
 
 class PostponedStackBar(ButtonBehavior, Widget):
@@ -176,7 +187,7 @@ class PostponedStackBar(ButtonBehavior, Widget):
         bar_x = self.center_x - bar_w / 2
         r = min(dp(5), bar_w / 2)
         with self.canvas:
-            Color(*with_alpha(SURFACE_RAISED, 0.55))
+            Color(*with_alpha(T.SURFACE_RAISED, 0.55))
             RoundedRectangle(pos=(bar_x, self.y), size=(bar_w, self.height), radius=[r])
             bottom = self.y
             for priority in PRIORITIES:
@@ -208,7 +219,7 @@ class PlanningLineChart(Widget):
         width = max(1, self.width - dp(20))
         height = max(1, self.height - dp(28))
         with self.canvas:
-            Color(*DIVIDER)
+            Color(*T.DIVIDER)
             for percent in (0, 25, 50, 75, 100):
                 y = bottom + height * percent / 100
                 Line(points=(left, y, left + width, y), width=dp(0.8))
@@ -218,7 +229,7 @@ class PlanningLineChart(Widget):
             for index, rate in enumerate(self.rates):
                 if rate is None:
                     if len(points) > 2:
-                        Color(*TEAL)
+                        Color(*T.TEAL)
                         Line(points=points, width=dp(2.2), cap="round", joint="round")
                     points = []
                     continue
@@ -227,12 +238,12 @@ class PlanningLineChart(Widget):
                 points.extend((x, y))
                 dots.append((x, y))
             if len(points) > 2:
-                Color(*TEAL)
+                Color(*T.TEAL)
                 Line(points=points, width=dp(2.2), cap="round", joint="round")
             for x, y in dots:
-                Color(*with_alpha(TEAL, 0.28))
+                Color(*with_alpha(T.TEAL, 0.28))
                 Ellipse(pos=(x - dp(6), y - dp(6)), size=(dp(12), dp(12)))
-                Color(*TEAL)
+                Color(*T.TEAL)
                 Ellipse(pos=(x - dp(3.5), y - dp(3.5)), size=(dp(7), dp(7)))
 
 
@@ -244,7 +255,20 @@ class PlanningScreen(BoxLayout):
             spacing=dp(12),
             **kwargs,
         )
-        apply_solid_bg(self, BG)
+        apply_solid_bg(self, T.BG)
+        if T.IS_CADENCE:
+            self.padding = (dp(20), dp(20), dp(20), dp(10))
+            header = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(8))
+            header.add_widget(headline_label("Realistic planning", dp(26)))
+            self.summary_period_filter = chip_spinner(
+                getattr(self, "summary_period", "This month"), ("This week", "This month")
+            )
+            self.summary_period_filter.pos_hint = {"center_y": 0.5}
+            self.summary_period_filter.bind(text=self._change_summary_period)
+            header.add_widget(self.summary_period_filter)
+            self.add_widget(header)
+            self._add_scroll()
+            return
 
         header = BoxLayout(
             orientation="vertical",
@@ -264,7 +288,7 @@ class PlanningScreen(BoxLayout):
         title.bind(size=title.setter("text_size"))
         sub = label(
             text="Understand your workload and pacing over time",
-            color=TEXT_SECONDARY,
+            color=T.TEXT_SECONDARY,
             font_size=dp(13),
             size_hint_y=None,
             height=dp(18),
@@ -275,10 +299,13 @@ class PlanningScreen(BoxLayout):
         header.add_widget(title)
         header.add_widget(sub)
         self.add_widget(header)
+        self._add_scroll()
 
+    def _add_scroll(self):
         self.scroll = ResponsiveScrollView(do_scroll_x=False)
         self.content = BoxLayout(
-            orientation="vertical", spacing=dp(12), size_hint_y=None
+            orientation="vertical", spacing=dp(16) if T.IS_CADENCE else dp(12),
+            size_hint_y=None, padding=(0, 0, 0, dp(8)),
         )
         self.content.bind(minimum_height=self.content.setter("height"))
         self.scroll.add_widget(self.content)
@@ -296,28 +323,42 @@ class PlanningScreen(BoxLayout):
         self._build_accuracy()
 
     def _spinner(self, key, choices, default):
+        if T.IS_CADENCE:
+            return chip_spinner(
+                getattr(self, f"{key}_value", default), choices,
+                active=key.endswith("_period"),
+            )
         return StyledSpinner(
             text=getattr(self, f"{key}_value", default),
             values=choices,
             font_size=dp(13),
         )
 
+    def _add_filters(self, card, filters):
+        """Iris: labelled rows. Cadence: a wrapping row of chips."""
+        if T.IS_CADENCE:
+            card.add_widget(chip_row(*(spinner for spinner, _ in filters)))
+            return
+        for spinner, caption in filters:
+            card.add_widget(filter_row(spinner, caption))
+
     def _build_summary(self):
         card = make_card("Your planning patterns")
         self.summary_text = wrapping_label(
             text="",
-            color=TEXT_SECONDARY,
+            color=T.TEXT_SECONDARY,
             font_size=dp(13.5),
             halign="left",
             valign="middle",
             height=dp(44),
         )
         card.add_widget(self.summary_text)
-        self.summary_period_filter = self._spinner(
-            "summary_period", ("This week", "This month"), "This month"
-        )
-        self.summary_period_filter.bind(text=self._change_summary_period)
-        card.add_widget(filter_row(self.summary_period_filter, "Period"))
+        if not T.IS_CADENCE:
+            self.summary_period_filter = self._spinner(
+                "summary_period", ("This week", "This month"), "This month"
+            )
+            self.summary_period_filter.bind(text=self._change_summary_period)
+            card.add_widget(filter_row(self.summary_period_filter, "Period"))
         self.content.add_widget(card)
         self._update_summary()
 
@@ -360,9 +401,11 @@ class PlanningScreen(BoxLayout):
                 text=lambda _obj, value, attr=key:
                 self._filter_changed(attr, value, self._update_plot1)
             )
-        card.add_widget(filter_row(self.plot1_category, "Category"))
-        card.add_widget(filter_row(self.plot1_priority, "Priority"))
-        card.add_widget(filter_row(self.plot1_period, "Period"))
+        self._add_filters(card, (
+            (self.plot1_category, "Category"),
+            (self.plot1_priority, "Priority"),
+            (self.plot1_period, "Period"),
+        ))
 
         self.plot1_chart = GridLayout(
             rows=1, spacing=dp(4), size_hint_y=None, height=dp(158)
@@ -370,9 +413,23 @@ class PlanningScreen(BoxLayout):
         card.add_widget(self.plot1_chart)
 
         legend = BoxLayout(size_hint_y=None, height=dp(22), spacing=dp(14))
-        legend.add_widget(legend_item("Planned", ACCENT))
-        legend.add_widget(legend_item("Completed on time", TEAL))
+        if T.IS_CADENCE:
+            planned = legend_item("Planned", T.TEAL)
+            planned.size_hint_x = None
+            planned.width = dp(84)
+            on_time = legend_item("Completed on time", T.SECONDARY)
+            legend.add_widget(planned)
+            legend.add_widget(on_time)
+        else:
+            legend.add_widget(legend_item("Planned", T.ACCENT))
+            legend.add_widget(legend_item("Completed on time", T.TEAL))
         card.add_widget(legend)
+
+        if T.IS_CADENCE:
+            self._build_plot1_stats_cadence(card)
+            self.content.add_widget(card)
+            self._update_plot1()
+            return
 
         insight_box = BoxLayout(
             orientation="vertical",
@@ -381,13 +438,13 @@ class PlanningScreen(BoxLayout):
             size_hint_y=None,
         )
         insight_box.bind(minimum_height=insight_box.setter("height"))
-        apply_card(insight_box, bg=SURFACE_ELEVATED, border=BORDER, radius=dp(12))
+        apply_card(insight_box, bg=T.SURFACE_ELEVATED, border=T.BORDER, radius=dp(12))
 
         self.plot1_stats = wrapping_label(
-            text="", font_size=dp(12), color=TEXT, halign="left", height=dp(32)
+            text="", font_size=dp(12), color=T.TEXT, halign="left", height=dp(32)
         )
         self.plot1_insight = wrapping_label(
-            text="", font_size=dp(12), color=TEXT_SECONDARY, halign="left", height=dp(26)
+            text="", font_size=dp(12), color=T.TEXT_SECONDARY, halign="left", height=dp(26)
         )
         insight_box.add_widget(self.plot1_stats)
         insight_box.add_widget(self.plot1_insight)
@@ -395,6 +452,24 @@ class PlanningScreen(BoxLayout):
 
         self.content.add_widget(card)
         self._update_plot1()
+
+    def _build_plot1_stats_cadence(self, card):
+        stats = GridLayout(cols=3, size_hint_y=None, height=dp(64), padding=(dp(8), dp(10)))
+        apply_card(stats, bg=T.SURFACE_LOW, no_border=True, radius=dp(16))
+        self.plot1_stat_values = []
+        for caption in ("Planned", "Average", "On-time"):
+            column = BoxLayout(orientation="vertical", spacing=dp(2))
+            value = mono_label("—", dp(13), color=T.TEXT, halign="center")
+            column.add_widget(value)
+            column.add_widget(label(text=caption, font_size=dp(11), color=T.TEXT_SECONDARY))
+            stats.add_widget(column)
+            self.plot1_stat_values.append(value)
+        card.add_widget(stats)
+        self.plot1_insight = wrapping_label(
+            text="", font_size=dp(12), color=T.TEXT_SECONDARY, halign="left", height=dp(26)
+        )
+        card.add_widget(self.plot1_insight)
+        self.plot1_stats = None
 
     def _filter_changed(self, key, value, callback):
         setattr(self, f"{key}_value", value)
@@ -429,27 +504,31 @@ class PlanningScreen(BoxLayout):
             column = BoxLayout(orientation="vertical", spacing=dp(3))
             if start == end and is_day_off(start):
                 column.add_widget(
-                    label(text="Day\noff", font_size=dp(9.5), color=TEXT_MUTED)
+                    label(text="Day\noff", font_size=dp(9.5), color=T.TEXT_MUTED)
                 )
             else:
                 column.add_widget(GroupedBars(len(tasks), len(on_time), max_count))
+            is_current = start <= date.today() <= end
             column.add_widget(
                 label(
                     text=(
                         "Off" if start == end and is_day_off(start)
                         else f"{len(tasks)}/{len(on_time)}" if tasks else "—"
                     ),
-                    font_size=dp(10),
-                    color=TEXT_SECONDARY if tasks else TEXT_MUTED,
+                    font_size=dp(11) if T.IS_CADENCE else dp(10),
+                    color=T.TEXT_SECONDARY if tasks else T.TEXT_MUTED,
                     size_hint_y=None,
                     height=dp(15),
+                    **({"font_name": T.FONT_MONO} if T.IS_CADENCE else {}),
                 )
             )
             column.add_widget(
                 label(
                     text=self._planning_label(start, end),
-                    font_size=dp(10),
-                    color=TEXT_MUTED,
+                    font_size=dp(11) if T.IS_CADENCE else dp(10),
+                    color=(T.TEXT if is_current else T.TEXT_SECONDARY)
+                    if T.IS_CADENCE else T.TEXT_MUTED,
+                    bold=T.IS_CADENCE and is_current,
                     size_hint_y=None,
                     height=dp(16),
                 )
@@ -464,11 +543,17 @@ class PlanningScreen(BoxLayout):
         )
         days = max(1, days)
         percent = 100 * len(all_on_time) / len(all_tasks) if all_tasks else None
-        self.plot1_stats.text = (
-            f"Planned: {len(all_tasks)}  ·  On time: {len(all_on_time)}  ·  "
-            f"On-time rate: {percent:.0f}%"
-            if percent is not None else "No tasks planned in this period."
-        )
+        if T.IS_CADENCE:
+            planned_value, average_value, rate_value = self.plot1_stat_values
+            planned_value.text = str(len(all_tasks))
+            average_value.text = f"{len(all_tasks) / days:.1f}/day"
+            rate_value.text = f"{percent:.0f}%" if percent is not None else "—"
+        else:
+            self.plot1_stats.text = (
+                f"Planned: {len(all_tasks)}  ·  On time: {len(all_on_time)}  ·  "
+                f"On-time rate: {percent:.0f}%"
+                if percent is not None else "No tasks planned in this period."
+            )
         if len(all_tasks) >= 5:
             self.plot1_insight.text = (
                 f"Average {len(all_tasks) / days:.1f} planned/day and "
@@ -509,9 +594,11 @@ class PlanningScreen(BoxLayout):
                 text=lambda _obj, value, attr=key:
                 self._filter_changed(attr, value, self._update_plot2)
             )
-        card.add_widget(filter_row(self.plot2_category, "Category"))
-        card.add_widget(filter_row(self.plot2_priority, "Priority"))
-        card.add_widget(filter_row(self.plot2_period, "Period"))
+        self._add_filters(card, (
+            (self.plot2_category, "Category"),
+            (self.plot2_priority, "Priority"),
+            (self.plot2_period, "Period"),
+        ))
         self.plot2_chart = GridLayout(
             rows=1, spacing=dp(6), size_hint_y=None, height=dp(166)
         )
@@ -521,7 +608,7 @@ class PlanningScreen(BoxLayout):
         )
         card.add_widget(self.plot2_legend)
         self.plot2_stats = wrapping_label(
-            text="", height=dp(36), font_size=dp(12), color=TEXT_SECONDARY, halign="left"
+            text="", height=dp(36), font_size=dp(12), color=T.TEXT_SECONDARY, halign="left"
         )
         card.add_widget(self.plot2_stats)
         self.content.add_widget(card)
@@ -595,7 +682,7 @@ class PlanningScreen(BoxLayout):
                 label(
                     text=str(total),
                     font_size=dp(10.5),
-                    color=TEXT if total else TEXT_MUTED,
+                    color=T.TEXT if total else T.TEXT_MUTED,
                     bold=bool(total),
                     size_hint_y=None,
                     height=dp(15),
@@ -605,7 +692,7 @@ class PlanningScreen(BoxLayout):
                 label(
                     text=name,
                     font_size=dp(10),
-                    color=TEXT_MUTED,
+                    color=T.TEXT_MUTED,
                     size_hint_y=None,
                     height=dp(16),
                 )
@@ -638,7 +725,7 @@ class PlanningScreen(BoxLayout):
         content = BoxLayout(padding=(dp(16), dp(8), dp(16), dp(14)))
         body = label(
             text="\n\n".join(lines) if len(lines) > 1 else "No tasks in this bucket.",
-            color=TEXT_SECONDARY,
+            color=T.TEXT_SECONDARY,
             font_size=dp(14),
             halign="left",
             valign="top",
@@ -666,15 +753,17 @@ class PlanningScreen(BoxLayout):
             text=lambda _obj, value:
             self._filter_changed("plot3_period", value, self._update_plot3)
         )
-        card.add_widget(filter_row(self.plot3_category, "Category"))
-        card.add_widget(filter_row(self.plot3_period, "Period"))
+        self._add_filters(card, (
+            (self.plot3_category, "Category"),
+            (self.plot3_period, "Period"),
+        ))
         self.plot3_rows = BoxLayout(
             orientation="vertical", spacing=dp(10), size_hint_y=None
         )
         self.plot3_rows.bind(minimum_height=self.plot3_rows.setter("height"))
         card.add_widget(self.plot3_rows)
         self.plot3_insight = wrapping_label(
-            text="", color=TEXT_SECONDARY, font_size=dp(12), height=dp(30), halign="left"
+            text="", color=T.TEXT_SECONDARY, font_size=dp(12), height=dp(30), halign="left"
         )
         card.add_widget(self.plot3_insight)
         self.content.add_widget(card)
@@ -701,7 +790,7 @@ class PlanningScreen(BoxLayout):
             p_lbl = label(
                 text=priority,
                 font_size=dp(12),
-                color=TEXT,
+                color=T.TEXT,
                 halign="left",
                 valign="middle",
                 shorten=True,
@@ -716,7 +805,7 @@ class PlanningScreen(BoxLayout):
             v_lbl = label(
                 text=val_text,
                 font_size=dp(11.5),
-                color=TEXT_SECONDARY,
+                color=T.TEXT_SECONDARY,
                 size_hint_x=None,
                 width=dp(82),
                 halign="right",
@@ -777,27 +866,29 @@ class PlanningScreen(BoxLayout):
                 text=lambda _obj, value, attr=key:
                 self._filter_changed(attr, value, self._update_plot4)
             )
-        card.add_widget(filter_row(self.plot4_period, "Period"))
-        card.add_widget(filter_row(self.plot4_category, "Category"))
-        card.add_widget(filter_row(self.plot4_priority, "Priority"))
+        self._add_filters(card, (
+            (self.plot4_period, "Period"),
+            (self.plot4_category, "Category"),
+            (self.plot4_priority, "Priority"),
+        ))
         chart_row = BoxLayout(size_hint_y=None, height=dp(172), spacing=dp(4))
         self.plot4_axis = BoxLayout(
             orientation="vertical", size_hint_x=None, width=dp(32)
         )
         for value in ("100%", "50%", "0%"):
             self.plot4_axis.add_widget(
-                label(text=value, color=TEXT_MUTED, font_size=dp(10))
+                label(text=value, color=T.TEXT_MUTED, font_size=dp(10))
             )
         chart_row.add_widget(self.plot4_axis)
         self.plot4_chart = BoxLayout()
         chart_row.add_widget(self.plot4_chart)
         card.add_widget(chart_row)
         self.plot4_stats = wrapping_label(
-            text="", font_size=dp(12), color=TEXT, height=dp(26), halign="left"
+            text="", font_size=dp(12), color=T.TEXT, height=dp(26), halign="left"
         )
         card.add_widget(self.plot4_stats)
         self.plot4_insight = wrapping_label(
-            text="", font_size=dp(12), color=TEXT_SECONDARY, height=dp(26), halign="left"
+            text="", font_size=dp(12), color=T.TEXT_SECONDARY, height=dp(26), halign="left"
         )
         card.add_widget(self.plot4_insight)
         self.content.add_widget(card)

@@ -7,6 +7,7 @@ from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
+from kivy.uix.stacklayout import StackLayout
 from kivy.uix.widget import Widget
 
 from task_analytics import (
@@ -15,45 +16,29 @@ from task_analytics import (
     task_priority, trend_periods
 )
 from task_data import PRIORITY_COLORS, TASKS, display_category_name
-from theme import (
-    ACCENT_LIGHT,
-    BG,
-    BORDER,
-    HEAT_COLORS,
-    SURFACE,
-    SURFACE_ELEVATED,
-    SURFACE_RAISED,
-    TEAL,
-    TEXT,
-    TEXT_DARK,
-    TEXT_MUTED,
-    TEXT_SECONDARY,
-    apply_card,
-    apply_solid_bg,
-    category_theme,
-    with_alpha,
-)
+import theme as T
+from theme import apply_card, apply_solid_bg, category_theme, with_alpha
 from time_off import is_day_off
 from ui_components import (
     CloseablePopup as Popup,
     ResponsiveScrollView,
     StyledSpinner,
     VectorIconButton,
+    headline_label,
+    mono_label,
 )
-
-MUTED = TEXT_MUTED
-TURQUOISE = TEAL
-REMAINING = SURFACE_RAISED
-NEUTRAL = SURFACE_RAISED
 
 
 def label(text="", **kwargs):
-    kwargs.setdefault("color", TEXT)
+    kwargs.setdefault("color", T.TEXT)
     kwargs.setdefault("font_size", dp(13.5))
     return Label(text=text, **kwargs)
 
 
-def make_card(title):
+def make_card(title, right=()):
+    """A titled card. ``right``: widgets (Cadence chips) shown beside the title."""
+    if T.IS_CADENCE:
+        return _make_cadence_card(title, right)
     card = BoxLayout(
         orientation="vertical",
         spacing=dp(10),
@@ -61,7 +46,7 @@ def make_card(title):
         size_hint_y=None,
     )
     card.bind(minimum_height=card.setter("height"))
-    apply_card(card, bg=SURFACE, border=BORDER, radius=dp(18), border_width=dp(1))
+    apply_card(card, bg=T.SURFACE, border=T.BORDER, radius=dp(18), border_width=dp(1))
     heading = label(
         text=title,
         bold=True,
@@ -76,6 +61,52 @@ def make_card(title):
     return card
 
 
+def _make_cadence_card(title, right=()):
+    card = BoxLayout(
+        orientation="vertical",
+        spacing=dp(12),
+        padding=dp(16),
+        size_hint_y=None,
+    )
+    card.bind(minimum_height=card.setter("height"))
+    apply_card(card, bg=T.SURFACE, no_border=True, radius=T.RADIUS_CARD)
+    if title or right:
+        header = BoxLayout(size_hint_y=None, height=dp(30), spacing=dp(6))
+        heading = label(
+            text=title,
+            font_name=T.FONT_DISPLAY,
+            font_size=dp(16),
+            halign="left",
+            valign="middle",
+            shorten=True,
+            shorten_from="right",
+        )
+        heading.bind(size=heading.setter("text_size"))
+        header.add_widget(heading)
+        for widget in right:
+            widget.pos_hint = {"center_y": 0.5}
+            header.add_widget(widget)
+        card.add_widget(header)
+    return card
+
+
+def chip_spinner(text, values, active=False):
+    """Cadence filter chip (a compact dropdown pill)."""
+    return StyledSpinner(text=text, values=values, chip=True, chip_active=active)
+
+
+def chip_row(*chips):
+    """Chips that wrap onto more lines when they do not fit."""
+    row = StackLayout(
+        orientation="lr-tb", spacing=dp(6), size_hint_y=None, height=dp(30)
+    )
+    row.bind(minimum_height=row.setter("height"))
+    for chip in chips:
+        chip.size_hint = (None, None)
+        row.add_widget(chip)
+    return row
+
+
 def make_filter_row(spinner, caption):
     row = BoxLayout(
         orientation="horizontal",
@@ -86,7 +117,7 @@ def make_filter_row(spinner, caption):
     row.add_widget(Widget())
     cap = label(
         text=caption,
-        color=TEXT_MUTED,
+        color=T.TEXT_MUTED,
         font_size=dp(12.5),
         bold=True,
         size_hint_x=None,
@@ -106,7 +137,8 @@ class DonutChart(BoxLayout):
     """Sleek dark-track ring gauge with glowing mint progress arc."""
 
     def __init__(self, **kwargs):
-        super().__init__(orientation="vertical", padding=dp(10), **kwargs)
+        kwargs.setdefault("padding", dp(10))
+        super().__init__(orientation="vertical", **kwargs)
         self.percent = None
         self.center_label = label(
             text="—",
@@ -118,7 +150,7 @@ class DonutChart(BoxLayout):
         self.center_label.bind(size=self.center_label.setter("text_size"))
         self.sub_label = label(
             text="done",
-            color=TEXT_MUTED,
+            color=T.TEXT_MUTED,
             halign="center",
             valign="top",
             font_size=dp(11),
@@ -142,6 +174,12 @@ class DonutChart(BoxLayout):
             self.center_label.text = f"{percent:.0f}%"
             self.center_label.font_size = dp(24)
             self.sub_label.text = "completed"
+        if T.IS_CADENCE:
+            # Stitch: just the number in the ring
+            self.center_label.font_size = dp(20)
+            self.center_label.valign = "middle"
+            self.center_label.font_name = T.FONT_DISPLAY
+            self.sub_label.text = ""
         self.redraw()
 
     def redraw(self, *_):
@@ -150,15 +188,29 @@ class DonutChart(BoxLayout):
             return
         radius = max(dp(20), min(self.width, self.height) * 0.40)
         ring_w = dp(10.5)
+        if T.IS_CADENCE:
+            ring_w = dp(9)
+            radius = max(dp(20), min(self.width, self.height) / 2 - ring_w)
+            with self.canvas.before:
+                Color(*T.SURFACE_RAISED)
+                Line(circle=(self.center_x, self.center_y, radius), width=ring_w)
+                if self.percent:
+                    Color(*T.TEAL)
+                    Line(
+                        circle=(self.center_x, self.center_y, radius, 0,
+                                min(360, 360 * self.percent / 100)),
+                        width=ring_w, cap="round",
+                    )
+            return
         with self.canvas.before:
-            Color(*SURFACE_RAISED)
+            Color(*T.SURFACE_RAISED)
             Line(
                 circle=(self.center_x, self.center_y, radius, 0, 360),
                 width=ring_w,
                 cap="round",
             )
             if self.percent is not None and self.percent > 0:
-                Color(*with_alpha(TEAL, 0.22))
+                Color(*with_alpha(T.TEAL, 0.22))
                 Line(
                     circle=(
                         self.center_x,
@@ -170,7 +222,7 @@ class DonutChart(BoxLayout):
                     width=ring_w + dp(4),
                     cap="round",
                 )
-                Color(*TEAL)
+                Color(*T.TEAL)
                 Line(
                     circle=(
                         self.center_x,
@@ -189,7 +241,7 @@ class HorizontalProgress(Widget):
 
     def __init__(self, percent, color, **kwargs):
         kwargs.setdefault("size_hint_y", None)
-        kwargs.setdefault("height", dp(8))
+        kwargs.setdefault("height", dp(6) if T.IS_CADENCE else dp(8))
         super().__init__(**kwargs)
         self.percent = percent
         self.fill_color = color
@@ -202,7 +254,7 @@ class HorizontalProgress(Widget):
             return
         r = self.height / 2
         with self.canvas:
-            Color(*SURFACE_RAISED)
+            Color(*T.SURFACE_RAISED)
             RoundedRectangle(pos=self.pos, size=self.size, radius=[r])
             if self.percent is not None and self.percent > 0:
                 fill_w = max(self.height, self.width * min(100, self.percent) / 100)
@@ -231,7 +283,7 @@ class StackedBar(ButtonBehavior, Widget):
         r = min(dp(5), bar_w / 2)
         total = len(self.data["planned"])
         with self.canvas:
-            Color(*with_alpha(SURFACE_RAISED, 0.55))
+            Color(*with_alpha(T.SURFACE_RAISED, 0.55))
             RoundedRectangle(pos=(bar_x, self.y), size=(bar_w, self.height), radius=[r])
             if not total:
                 return
@@ -240,7 +292,7 @@ class StackedBar(ButtonBehavior, Widget):
                 self.height if self.mode == "Percentage"
                 else self.height * min(total, scale) / scale
             )
-            Color(*SURFACE_RAISED)
+            Color(*T.SURFACE_RAISED)
             RoundedRectangle(
                 pos=(bar_x, self.y), size=(bar_w, planned_height), radius=[r]
             )
@@ -269,7 +321,7 @@ class HeatDayTile(ButtonBehavior, Label):
 
     def __init__(self, text, bg_color, is_selected=False, is_future=False, **kwargs):
         luminance = bg_color[0] * 0.299 + bg_color[1] * 0.587 + bg_color[2] * 0.114
-        fg = TEXT_MUTED if is_future else (TEXT_DARK if luminance > 0.52 else TEXT)
+        fg = T.TEXT_MUTED if is_future else (T.TEXT_DARK if luminance > 0.52 else T.TEXT)
         super().__init__(
             text=text,
             font_size=dp(11.5),
@@ -283,7 +335,7 @@ class HeatDayTile(ButtonBehavior, Label):
         self._bg_color = bg_color
         self._is_selected = is_selected
         with self.canvas.before:
-            Color(*(ACCENT_LIGHT if is_selected else (0, 0, 0, 0)))
+            Color(*(T.ACCENT_LIGHT if is_selected else (0, 0, 0, 0)))
             self._ring_rect = RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(7)])
             Color(*bg_color)
             self._rect = RoundedRectangle(pos=self.pos, size=self.size, radius=[dp(7)])
@@ -316,7 +368,21 @@ class ProgressTrackerScreen(BoxLayout):
         self.selected_heat_date = date.today()
         self.category_filter = None
         self.priority_filter = None
-        apply_solid_bg(self, BG)
+        apply_solid_bg(self, T.BG)
+        if T.IS_CADENCE:
+            self.padding = (dp(20), dp(20), dp(20), dp(10))
+            header = BoxLayout(size_hint_y=None, height=dp(42), spacing=dp(8))
+            header.add_widget(headline_label("Progress tracker", dp(28)))
+            self.overview_filter = chip_spinner(
+                getattr(self, "overview_period", "Today"),
+                ("Today", "This week", "This month"),
+            )
+            self.overview_filter.pos_hint = {"center_y": 0.5}
+            self.overview_filter.bind(text=self._change_overview_period)
+            header.add_widget(self.overview_filter)
+            self.add_widget(header)
+            self._add_scroll()
+            return
 
         header = BoxLayout(
             orientation="vertical",
@@ -336,7 +402,7 @@ class ProgressTrackerScreen(BoxLayout):
         title.bind(size=title.setter("text_size"))
         sub = label(
             text="Track completion rate and daily momentum",
-            color=TEXT_SECONDARY,
+            color=T.TEXT_SECONDARY,
             font_size=dp(13),
             size_hint_y=None,
             height=dp(18),
@@ -347,10 +413,13 @@ class ProgressTrackerScreen(BoxLayout):
         header.add_widget(title)
         header.add_widget(sub)
         self.add_widget(header)
+        self._add_scroll()
 
+    def _add_scroll(self):
         self.scroll = ResponsiveScrollView(do_scroll_x=False)
         self.content = BoxLayout(
-            orientation="vertical", spacing=dp(12), size_hint_y=None
+            orientation="vertical", spacing=dp(16) if T.IS_CADENCE else dp(12),
+            size_hint_y=None, padding=(0, 0, 0, dp(8)),
         )
         self.content.bind(minimum_height=self.content.setter("height"))
         self.scroll.add_widget(self.content)
@@ -361,7 +430,10 @@ class ProgressTrackerScreen(BoxLayout):
         if not hasattr(self, "content"):
             return
         self.content.clear_widgets()
-        self._build_overview()
+        if T.IS_CADENCE:
+            self._build_overview_cadence()
+        else:
+            self._build_overview()
         self._build_categories()
         self._build_trends()
         self._build_heatmap()
@@ -388,6 +460,24 @@ class ProgressTrackerScreen(BoxLayout):
         self.content.add_widget(card)
         self._update_overview()
 
+    def _build_overview_cadence(self):
+        card = make_card("")
+        body = BoxLayout(size_hint_y=None, height=dp(96), spacing=dp(20))
+        self.overview_donut = DonutChart(size_hint_x=None, width=dp(96), padding=0)
+        body.add_widget(self.overview_donut)
+        right = BoxLayout(orientation="vertical", spacing=dp(2))
+        right.add_widget(label(
+            text="Overall progress", font_name=T.FONT_DISPLAY, font_size=dp(16),
+            size_hint_y=None, height=dp(24), halign="left", valign="middle",
+            text_size=(dp(200), dp(24)),
+        ))
+        self.overview_stats = BoxLayout(orientation="vertical", spacing=0)
+        right.add_widget(self.overview_stats)
+        body.add_widget(right)
+        card.add_widget(body)
+        self.content.add_widget(card)
+        self._update_overview()
+
     def _change_overview_period(self, _spinner, value):
         self.overview_period = value
         self._update_overview()
@@ -403,7 +493,7 @@ class ProgressTrackerScreen(BoxLayout):
         if stats["percent"] is None:
             empty = label(
                 text="No tasks planned for this period.",
-                color=TEXT_MUTED,
+                color=T.TEXT_MUTED,
                 font_size=dp(13),
                 halign="left",
                 valign="middle",
@@ -415,7 +505,7 @@ class ProgressTrackerScreen(BoxLayout):
         rows = [
             ("Completed", f"{len(stats['completed'])}/{len(stats['planned'])}"),
             (
-                "Important",
+                "Important done" if T.IS_CADENCE else "Important",
                 f"{len(stats['completed_important'])}/{len(stats['important'])}",
             ),
             ("Remaining", str(stats["remaining"])),
@@ -423,11 +513,26 @@ class ProgressTrackerScreen(BoxLayout):
         if stats["additional"]:
             rows.append(("Extra done", str(len(stats["additional"]))))
 
+        if T.IS_CADENCE:
+            for key_text, val_text in rows:
+                row = BoxLayout(orientation="horizontal", spacing=dp(6))
+                k = label(
+                    text=key_text, color=T.TEXT_SECONDARY, font_size=dp(14),
+                    halign="left", valign="middle",
+                )
+                k.bind(size=k.setter("text_size"))
+                row.add_widget(k)
+                row.add_widget(mono_label(
+                    val_text, dp(12), color=T.TEXT, halign="right",
+                    size_hint_x=None, width=dp(52),
+                ))
+                self.overview_stats.add_widget(row)
+            return
         for key_text, val_text in rows:
             row = BoxLayout(orientation="horizontal", spacing=dp(6))
             k = label(
                 text=key_text,
-                color=TEXT_SECONDARY,
+                color=T.TEXT_SECONDARY,
                 font_size=dp(13),
                 halign="left",
                 valign="middle",
@@ -435,7 +540,7 @@ class ProgressTrackerScreen(BoxLayout):
             k.bind(size=k.setter("text_size"))
             v = label(
                 text=val_text,
-                color=TEXT,
+                color=T.TEXT,
                 bold=True,
                 font_size=dp(14),
                 size_hint_x=None,
@@ -449,6 +554,21 @@ class ProgressTrackerScreen(BoxLayout):
             self.overview_stats.add_widget(row)
 
     def _build_categories(self):
+        if T.IS_CADENCE:
+            self.category_filter_widget = chip_spinner(
+                getattr(self, "category_period", "Today"),
+                ("Today", "This week", "This month"),
+            )
+            self.category_filter_widget.bind(text=self._change_category_period)
+            card = make_card("Progress by category", [self.category_filter_widget])
+            self.category_rows = BoxLayout(
+                orientation="vertical", spacing=dp(14), size_hint_y=None
+            )
+            self.category_rows.bind(minimum_height=self.category_rows.setter("height"))
+            card.add_widget(self.category_rows)
+            self.content.add_widget(card)
+            self._update_categories()
+            return
         card = make_card("Progress by category")
         self.category_rows = BoxLayout(
             orientation="vertical", spacing=dp(12), size_hint_y=None
@@ -482,16 +602,16 @@ class ProgressTrackerScreen(BoxLayout):
             _, accent = category_theme(category)
             row = BoxLayout(
                 orientation="vertical",
-                spacing=dp(6),
+                spacing=dp(8) if T.IS_CADENCE else dp(6),
                 size_hint_y=None,
-                height=dp(34),
+                height=dp(32) if T.IS_CADENCE else dp(34),
             )
             top = BoxLayout(size_hint_y=None, height=dp(18), spacing=dp(8))
             name_lbl = label(
                 text=display_category_name(category),
-                color=TEXT,
-                font_size=dp(13),
-                bold=True,
+                color=T.TEXT,
+                font_size=dp(14) if T.IS_CADENCE else dp(13),
+                bold=not T.IS_CADENCE,
                 halign="left",
                 valign="middle",
             )
@@ -499,16 +619,21 @@ class ProgressTrackerScreen(BoxLayout):
             status_text = (
                 "No tasks"
                 if data["percent"] is None
-                else f"{data['completed']}/{data['total']}  ·  {data['percent']:.0f}%"
+                else (
+                    f"{data['completed']}/{data['total']} · {data['percent']:.0f}%"
+                    if T.IS_CADENCE
+                    else f"{data['completed']}/{data['total']}  ·  {data['percent']:.0f}%"
+                )
             )
             val_lbl = label(
                 text=status_text,
-                color=TEXT_SECONDARY,
+                color=T.TEXT_SECONDARY,
                 font_size=dp(12),
                 size_hint_x=None,
                 width=dp(90),
                 halign="right",
                 valign="middle",
+                **({"font_name": T.FONT_MONO} if T.IS_CADENCE else {}),
             )
             val_lbl.bind(size=val_lbl.setter("text_size"))
             top.add_widget(name_lbl)
@@ -518,23 +643,37 @@ class ProgressTrackerScreen(BoxLayout):
             self.category_rows.add_widget(row)
 
     def _build_trends(self):
-        card = make_card("Completion trends by priority")
-        mode_row = BoxLayout(size_hint_y=None, height=dp(38), spacing=dp(8))
-        self.trend_mode = StyledSpinner(
-            text=getattr(self, "trend_display_mode", "Percentage"),
-            values=("Percentage", "Task count"),
-            font_size=dp(12.5),
-        )
-        self.trend_mode.bind(text=self._change_trend_mode)
-        self.trend_period_filter = StyledSpinner(
-            text=getattr(self, "trend_period", "Weekly"),
-            values=("Daily", "Weekly", "Monthly"),
-            font_size=dp(12.5),
-        )
-        self.trend_period_filter.bind(text=self._change_trend_period)
-        mode_row.add_widget(self.trend_mode)
-        mode_row.add_widget(self.trend_period_filter)
-        card.add_widget(mode_row)
+        if T.IS_CADENCE:
+            self.trend_mode = chip_spinner(
+                getattr(self, "trend_display_mode", "Percentage"),
+                ("Percentage", "Task count"),
+            )
+            self.trend_period_filter = chip_spinner(
+                getattr(self, "trend_period", "Weekly"), ("Daily", "Weekly", "Monthly")
+            )
+            self.trend_mode.bind(text=self._change_trend_mode)
+            self.trend_period_filter.bind(text=self._change_trend_period)
+            card = make_card(
+                "Completion trends", [self.trend_mode, self.trend_period_filter]
+            )
+        else:
+            card = make_card("Completion trends by priority")
+            mode_row = BoxLayout(size_hint_y=None, height=dp(38), spacing=dp(8))
+            self.trend_mode = StyledSpinner(
+                text=getattr(self, "trend_display_mode", "Percentage"),
+                values=("Percentage", "Task count"),
+                font_size=dp(12.5),
+            )
+            self.trend_mode.bind(text=self._change_trend_mode)
+            self.trend_period_filter = StyledSpinner(
+                text=getattr(self, "trend_period", "Weekly"),
+                values=("Daily", "Weekly", "Monthly"),
+                font_size=dp(12.5),
+            )
+            self.trend_period_filter.bind(text=self._change_trend_period)
+            mode_row.add_widget(self.trend_mode)
+            mode_row.add_widget(self.trend_period_filter)
+            card.add_widget(mode_row)
 
         chart_row = BoxLayout(size_hint_y=None, height=dp(186), spacing=dp(4))
         self.trend_axis = BoxLayout(
@@ -595,7 +734,7 @@ class ProgressTrackerScreen(BoxLayout):
         self.trend_axis.clear_widgets()
         for value in axis_values:
             self.trend_axis.add_widget(
-                label(text=value, font_size=dp(10), color=TEXT_MUTED)
+                label(text=value, font_size=dp(10), color=T.TEXT_MUTED)
             )
         self.trend_chart.clear_widgets()
         for row in rows:
@@ -611,7 +750,7 @@ class ProgressTrackerScreen(BoxLayout):
                 label(
                     text=count_text,
                     font_size=dp(9.5),
-                    color=TEXT_SECONDARY,
+                    color=T.TEXT_SECONDARY,
                     size_hint_y=None,
                     height=dp(15),
                 )
@@ -620,7 +759,7 @@ class ProgressTrackerScreen(BoxLayout):
                 label(
                     text=period_label(row["start"], row["end"], period_mode),
                     font_size=dp(9.5),
-                    color=TEXT_MUTED,
+                    color=T.TEXT_MUTED,
                     size_hint_y=None,
                     height=dp(16),
                 )
@@ -642,7 +781,7 @@ class ProgressTrackerScreen(BoxLayout):
             lbl = label(
                 text=priority,
                 font_size=dp(10),
-                color=TEXT_SECONDARY,
+                color=T.TEXT_SECONDARY,
                 halign="left",
                 valign="middle",
                 shorten=True,
@@ -682,22 +821,30 @@ class ProgressTrackerScreen(BoxLayout):
         self._show_popup("Period details", "\n".join(details))
 
     def _build_heatmap(self):
-        card = make_card("Activity calendar")
+        if T.IS_CADENCE:
+            self.heat_mode = chip_spinner(
+                getattr(self, "heat_display_mode", "Completion rate"),
+                ("Completion rate", "Tasks completed"),
+            )
+            self.heat_mode.bind(text=self._change_heat_mode)
+            card = make_card("Activity calendar", [self.heat_mode])
+        else:
+            card = make_card("Activity calendar")
         month_row = BoxLayout(size_hint_y=None, height=dp(38), spacing=dp(8))
         previous = VectorIconButton(
             icon="left",
             size=(dp(36), dp(36)),
-            bg_color=SURFACE_RAISED,
-            icon_color=TEXT,
-            border_color=BORDER,
+            bg_color=T.SURFACE_RAISED,
+            icon_color=T.TEXT,
+            border_color=T.BORDER,
             pos_hint={"center_y": 0.5},
         )
         self.heat_next_btn = VectorIconButton(
             icon="right",
             size=(dp(36), dp(36)),
-            bg_color=SURFACE_RAISED,
-            icon_color=TEXT,
-            border_color=BORDER,
+            bg_color=T.SURFACE_RAISED,
+            icon_color=T.TEXT,
+            border_color=T.BORDER,
             pos_hint={"center_y": 0.5},
         )
         self.heat_next_btn.disabled = self.month >= date.today().replace(day=1)
@@ -716,10 +863,15 @@ class ProgressTrackerScreen(BoxLayout):
         month_row.add_widget(self.heat_next_btn)
         card.add_widget(month_row)
 
+        if not T.IS_CADENCE:
+            self._add_heat_mode_row(card)
+        self._finish_heatmap(card)
+
+    def _add_heat_mode_row(self, card):
         control_row = BoxLayout(size_hint_y=None, height=dp(38), spacing=dp(8))
         disp_lbl = label(
             text="Display",
-            color=TEXT_MUTED,
+            color=T.TEXT_MUTED,
             font_size=dp(12.5),
             bold=True,
             size_hint_x=None,
@@ -738,6 +890,7 @@ class ProgressTrackerScreen(BoxLayout):
         control_row.add_widget(self.heat_mode)
         card.add_widget(control_row)
 
+    def _finish_heatmap(self, card):
         self.heat_grid = GridLayout(
             cols=7, spacing=dp(4), size_hint_y=None, height=dp(224)
         )
@@ -755,7 +908,12 @@ class ProgressTrackerScreen(BoxLayout):
             size_hint_y=None,
             height=dp(96),
         )
-        apply_card(self.heat_detail, bg=SURFACE_ELEVATED, border=BORDER, radius=dp(12))
+        apply_card(
+            self.heat_detail,
+            bg=T.SURFACE_LOW if T.IS_CADENCE else T.SURFACE_ELEVATED,
+            border=T.BORDER,
+            radius=dp(16) if T.IS_CADENCE else dp(12),
+        )
         card.add_widget(self.heat_detail)
         self.content.add_widget(card)
         self._update_heatmap()
@@ -789,7 +947,7 @@ class ProgressTrackerScreen(BoxLayout):
             == "Tasks completed"
             else ("0%", "1–25%", "26–50%", "51–75%", "76%+")
         )
-        for color, legend_text in zip(HEAT_COLORS, legend_labels):
+        for color, legend_text in zip(T.HEAT_COLORS, legend_labels):
             item = BoxLayout(spacing=dp(3))
             dot = Widget(
                 size_hint=(None, None),
@@ -801,13 +959,13 @@ class ProgressTrackerScreen(BoxLayout):
                 dot._r = RoundedRectangle(pos=dot.pos, size=dot.size, radius=[dp(2.5)])
             dot.bind(pos=lambda w, v: setattr(w._r, "pos", v))
             item.add_widget(dot)
-            item.add_widget(label(text=legend_text, font_size=dp(9), color=TEXT_MUTED))
+            item.add_widget(label(text=legend_text, font_size=dp(9), color=T.TEXT_MUTED))
             self.heat_legend.add_widget(item)
 
         self.heat_grid.clear_widgets()
         for day_name in ("M", "T", "W", "T", "F", "S", "S"):
             self.heat_grid.add_widget(
-                label(text=day_name, color=TEXT_MUTED, font_size=dp(10.5), bold=True)
+                label(text=day_name, color=T.TEXT_MUTED, font_size=dp(10.5), bold=True)
             )
         weeks = calendar.Calendar(firstweekday=0).monthdayscalendar(
             self.month.year, self.month.month
@@ -823,7 +981,7 @@ class ProgressTrackerScreen(BoxLayout):
                 selected = date(self.month.year, self.month.month, day_number)
                 is_future = selected > today
                 bg_col = (
-                    with_alpha(SURFACE_RAISED, 0.25)
+                    with_alpha(T.SURFACE_RAISED, 0.25)
                     if is_future
                     else self._heat_color(selected)
                 )
@@ -853,9 +1011,9 @@ class ProgressTrackerScreen(BoxLayout):
                     and not is_day_off(selected)
                 )
             )
-            return HEAT_COLORS[min(count, 4)]
+            return T.HEAT_COLORS[min(count, 4)]
         if stats["percent"] is None:
-            return with_alpha(SURFACE_RAISED, 0.55)
+            return with_alpha(T.SURFACE_RAISED, 0.55)
         percent = stats["percent"]
         index = (
             0 if percent == 0 else
@@ -863,7 +1021,7 @@ class ProgressTrackerScreen(BoxLayout):
             2 if percent <= 50 else
             3 if percent <= 75 else 4
         )
-        return HEAT_COLORS[index]
+        return T.HEAT_COLORS[index]
 
     def _select_heat_date(self, selected):
         self.selected_heat_date = selected
@@ -877,7 +1035,7 @@ class ProgressTrackerScreen(BoxLayout):
             lbl = label(
                 text=f"{selected:%A, %d %B}: Registered day off — excluded from statistics",
                 font_size=dp(12),
-                color=TEXT_SECONDARY,
+                color=T.TEXT_SECONDARY,
                 halign="left",
                 valign="middle",
             )
@@ -908,7 +1066,7 @@ class ProgressTrackerScreen(BoxLayout):
             line = label(
                 text=prefix + (", ".join(task.get("name", "Task") for _, task in items) or "None"),
                 font_size=dp(11.5),
-                color=TEXT_SECONDARY,
+                color=T.TEXT_SECONDARY,
                 halign="left",
                 valign="middle",
                 shorten=True,
@@ -919,7 +1077,7 @@ class ProgressTrackerScreen(BoxLayout):
 
     def _show_popup(self, title, text):
         content = BoxLayout(padding=(dp(16), dp(8), dp(16), dp(14)))
-        body = label(text=text, color=TEXT_SECONDARY, font_size=dp(14), halign="left", valign="top")
+        body = label(text=text, color=T.TEXT_SECONDARY, font_size=dp(14), halign="left", valign="top")
         body.bind(size=body.setter("text_size"))
         content.add_widget(body)
         popup = Popup(title=title, content=content, size_hint=(0.88, 0.56))

@@ -2,6 +2,7 @@
 
 from math import cos, pi, sin
 
+from kivy.clock import Clock
 from kivy.graphics import Color, Ellipse, Mesh, RoundedRectangle
 from kivy.metrics import dp
 from kivy.uix.behaviors import ButtonBehavior
@@ -10,17 +11,8 @@ from kivy.uix.label import Label
 from kivy.uix.widget import Widget
 
 from task_data import PRIORITY_COLORS
-from theme import (
-    BORDER,
-    GOLD,
-    PRIORITY_SHORT_LABELS,
-    SURFACE_ELEVATED,
-    TEXT,
-    TEXT_MUTED,
-    TEXT_SECONDARY,
-    mix,
-    with_alpha,
-)
+import theme as T
+from theme import mix, with_alpha
 
 
 class StarDisplay(Widget):
@@ -31,7 +23,10 @@ class StarDisplay(Widget):
         self.stars = max(0, min(5, int(stars)))
         self.align = align
         self.max_diameter = max_diameter
-        self.bind(pos=self.redraw, size=self.redraw)
+        # Redraw once layout has settled: nested layouts can move the widget
+        # several times in one frame.
+        self._redraw_trigger = Clock.create_trigger(self.redraw, -1)
+        self.bind(pos=self._redraw_trigger, size=self._redraw_trigger)
         self.redraw()
 
     def redraw(self, *_):
@@ -56,7 +51,7 @@ class StarDisplay(Widget):
             x0 = self.x + (self.width - total) / 2
         cy = self.center_y
         with self.canvas:
-            Color(*GOLD)
+            Color(*T.GOLD)
             for i in range(self.stars):
                 cx = x0 + i * (diameter + gap) + diameter / 2
                 outer, inner = diameter / 2, diameter / 4.4
@@ -92,19 +87,19 @@ class TaskRow(ButtonBehavior, BoxLayout):
         finished = bool(task.get("completed") and not task.get("recurring"))
         priority = task.get("priority", "")
         accent = (
-            TEXT_MUTED
+            T.TEXT_MUTED
             if finished
             else PRIORITY_COLORS.get(priority, (0.58, 0.44, 0.96, 1))
         )
         card_bg = (
-            mix(SURFACE_ELEVATED, TEXT_MUTED, 0.05)
+            mix(T.SURFACE_ELEVATED, T.TEXT_MUTED, 0.05)
             if finished
-            else mix(SURFACE_ELEVATED, accent, 0.11)
+            else mix(T.SURFACE_ELEVATED, accent, 0.11)
         )
         card_border = (
-            with_alpha(BORDER, 0.45)
+            with_alpha(T.BORDER, 0.45)
             if finished
-            else with_alpha(mix(BORDER, accent, 0.38), 0.65)
+            else with_alpha(mix(T.BORDER, accent, 0.38), 0.65)
         )
         self._base_bg = card_bg
 
@@ -140,7 +135,7 @@ class TaskRow(ButtonBehavior, BoxLayout):
         text_col = BoxLayout(orientation="vertical", spacing=dp(3))
         name = Label(
             text=task.get("name", ""),
-            color=TEXT_SECONDARY if finished else TEXT,
+            color=T.TEXT_SECONDARY if finished else T.TEXT,
             font_size=dp(16),
             bold=True,
             halign="left",
@@ -164,7 +159,7 @@ class TaskRow(ButtonBehavior, BoxLayout):
         dot.bind(pos=lambda w, v: setattr(w._circle, "pos", v))
         meta_row.add_widget(dot)
 
-        short_priority = PRIORITY_SHORT_LABELS.get(priority, priority)
+        short_priority = T.PRIORITY_SHORT_LABELS.get(priority, priority)
         meta_parts = [short_priority] if short_priority else []
         if task.get("recurring") and task.get("recurrence_days"):
             days = task["recurrence_days"]
@@ -173,7 +168,7 @@ class TaskRow(ButtonBehavior, BoxLayout):
             meta_parts.append("Done")
         meta_label = Label(
             text="  ·  ".join(meta_parts),
-            color=TEXT_MUTED if finished else with_alpha(mix(TEXT_SECONDARY, accent, 0.25), 0.92),
+            color=T.TEXT_MUTED if finished else with_alpha(mix(T.TEXT_SECONDARY, accent, 0.25), 0.92),
             font_size=dp(12),
             halign="left",
             valign="middle",

@@ -1,7 +1,7 @@
 import calendar
 from datetime import date
 
-from kivy.graphics import Color, Ellipse, RoundedRectangle
+from kivy.graphics import Color, Ellipse, Line, RoundedRectangle
 from kivy.metrics import dp
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
@@ -13,28 +13,8 @@ from category_screen import CategoryScreen
 from task_data import TASKS
 from task_manager import TaskManager
 from task_widgets import TaskRow
-from theme import (
-    ACCENT,
-    ACCENT_LIGHT,
-    ACCENT_SOFT,
-    BG,
-    BORDER,
-    BORDER_STRONG,
-    DANGER,
-    SURFACE,
-    SURFACE_ELEVATED,
-    SURFACE_RAISED,
-    TEAL,
-    TEXT,
-    TEXT_MUTED,
-    TEXT_ON_ACCENT,
-    TEXT_SECONDARY,
-    WARNING,
-    apply_card,
-    apply_solid_bg,
-    mix,
-    with_alpha,
-)
+import theme as T
+from theme import apply_card, apply_solid_bg, mix, with_alpha
 from time_off import add_day_off, entries as day_off_entries, is_day_off, remove_day_off
 from ui_components import (
     CloseablePopup as Popup,
@@ -43,13 +23,11 @@ from ui_components import (
     StyledSpinner,
     StyledTextInput,
     VectorIconButton,
+    chip_button,
+    headline_label,
+    popup_input_bg,
 )
 
-TURQUOISE = ACCENT
-DARK = TEXT
-GREY = TEXT_MUTED
-LIGHT_GREY = SURFACE_RAISED
-WHITE = BG
 
 
 class CalendarDayCell(ButtonBehavior, BoxLayout):
@@ -76,21 +54,21 @@ class CalendarDayCell(ButtonBehavior, BoxLayout):
         self._has_tasks = has_tasks
 
         if is_selected:
-            fill = ACCENT
+            fill = T.ACCENT
             ring = (0, 0, 0, 0)
-            num_color = TEXT_ON_ACCENT
+            num_color = T.TEXT_ON_ACCENT
         elif day_off:
-            fill = mix(SURFACE_ELEVATED, WARNING, 0.24)
-            ring = with_alpha(WARNING, 0.45)
-            num_color = mix(TEXT, WARNING, 0.35)
+            fill = mix(T.SURFACE_ELEVATED, T.WARNING, 0.24)
+            ring = with_alpha(T.WARNING, 0.45)
+            num_color = mix(T.TEXT, T.WARNING, 0.35)
         elif is_today:
-            fill = ACCENT_SOFT
-            ring = with_alpha(ACCENT_LIGHT, 0.80)
-            num_color = ACCENT_LIGHT
+            fill = T.ACCENT_SOFT
+            ring = with_alpha(T.ACCENT_LIGHT, 0.80)
+            num_color = T.ACCENT_LIGHT
         else:
-            fill = with_alpha(SURFACE_RAISED, 0.28)
+            fill = with_alpha(T.SURFACE_RAISED, 0.28)
             ring = (0, 0, 0, 0)
-            num_color = TEXT
+            num_color = T.TEXT
 
         self._base_fill = fill
         self._has_ring = ring[3] > 0
@@ -116,9 +94,9 @@ class CalendarDayCell(ButtonBehavior, BoxLayout):
         dot_holder = Widget(size_hint_y=None, height=dp(6))
         if has_tasks or day_off:
             dot_color = (
-                TEXT_ON_ACCENT if is_selected
-                else WARNING if day_off
-                else TEAL
+                T.TEXT_ON_ACCENT if is_selected
+                else T.WARNING if day_off
+                else T.TEAL
             )
             with dot_holder.canvas:
                 Color(*dot_color)
@@ -157,6 +135,65 @@ class CalendarDayCell(ButtonBehavior, BoxLayout):
         )
 
 
+class CadenceDayCell(ButtonBehavior, BoxLayout):
+    """Cadence calendar day: mono number in a circle, small dot for tasks."""
+
+    def __init__(self, day, is_selected=False, is_today=False, day_off=False,
+                 has_tasks=False, **kwargs):
+        super().__init__(orientation="vertical", padding=(0, dp(6), 0, dp(5)), **kwargs)
+        self._selected = is_selected
+        self._ring = is_today and not is_selected
+        with self.canvas.before:
+            self._fill = Color(*(T.ACCENT if is_selected else (0, 0, 0, 0)))
+            self._circle = Ellipse(pos=self.pos, size=(0, 0))
+            self._ring_color = Color(*(T.ACCENT_LIGHT if self._ring else (0, 0, 0, 0)))
+            self._ring_line = Line(circle=(0, 0, 1), width=dp(1.1))
+        self.bind(pos=self._sync, size=self._sync)
+        number_color = (
+            T.TEXT_ON_ACCENT if is_selected
+            else T.WARNING if day_off
+            else T.ACCENT_LIGHT if is_today
+            else T.TEXT
+        )
+        num = Label(
+            text=str(day),
+            color=number_color,
+            font_name=T.FONT_MONO,
+            font_size=dp(13),
+            halign="center",
+            valign="middle",
+        )
+        num.bind(size=num.setter("text_size"))
+        self.add_widget(num)
+        dot_holder = Widget(size_hint_y=None, height=dp(5))
+        if has_tasks or day_off:
+            dot_color = (
+                T.TEXT_ON_ACCENT if is_selected
+                else T.WARNING if day_off
+                else T.SECONDARY
+            )
+            with dot_holder.canvas:
+                Color(*dot_color)
+                dot_holder._dot = Ellipse(size=(dp(4), dp(4)))
+            def place_dot(w, *_):
+                w._dot.pos = (w.x + w.width / 2 - dp(2), w.y + w.height / 2 - dp(2))
+
+            dot_holder.bind(pos=place_dot, size=place_dot)
+        self.add_widget(dot_holder)
+
+    def _sync(self, *_):
+        d = min(self.width, self.height, dp(38))
+        cx, cy = self.x + self.width / 2, self.y + self.height / 2
+        self._circle.pos = (cx - d / 2, cy - d / 2)
+        self._circle.size = (d, d)
+        self._ring_line.circle = (cx, cy, d / 2 - dp(1))
+
+    def on_state(self, _instance, value):
+        if self._selected:
+            return
+        self._fill.rgba = T.SURFACE_RAISED if value == "down" else (0, 0, 0, 0)
+
+
 class CalendarScreen(BoxLayout):
     def __init__(self, on_tasks_changed=None, **kwargs):
         super().__init__(
@@ -166,7 +203,7 @@ class CalendarScreen(BoxLayout):
             **kwargs,
         )
         self.on_tasks_changed = on_tasks_changed
-        apply_solid_bg(self, BG)
+        apply_solid_bg(self, T.BG)
         self.current_date = date.today()
         self.selected_date = date.today()
         self.task_manager = TaskManager()
@@ -174,6 +211,9 @@ class CalendarScreen(BoxLayout):
         self.update_calendar()
 
     def build_interface(self):
+        if T.IS_CADENCE:
+            self._build_cadence()
+            return
         # Calendar card container
         self.cal_card = BoxLayout(
             orientation="vertical",
@@ -182,20 +222,20 @@ class CalendarScreen(BoxLayout):
             size_hint_y=None,
             height=dp(286),
         )
-        apply_card(self.cal_card, bg=SURFACE, border=BORDER, radius=dp(20), border_width=dp(1))
+        apply_card(self.cal_card, bg=T.SURFACE, border=T.BORDER, radius=dp(20), border_width=dp(1))
 
         header = BoxLayout(size_hint_y=None, height=dp(38), spacing=dp(8))
         previous = VectorIconButton(
             icon="left",
             size=(dp(36), dp(36)),
-            bg_color=SURFACE_RAISED,
-            icon_color=TEXT,
-            border_color=BORDER,
+            bg_color=T.SURFACE_RAISED,
+            icon_color=T.TEXT,
+            border_color=T.BORDER,
             pos_hint={"center_y": 0.5},
         )
         previous.bind(on_release=lambda *_: self.change_month(-1))
         self.month_label = Label(
-            color=TEXT,
+            color=T.TEXT,
             font_size=dp(19),
             bold=True,
             halign="center",
@@ -205,9 +245,9 @@ class CalendarScreen(BoxLayout):
         next_button = VectorIconButton(
             icon="right",
             size=(dp(36), dp(36)),
-            bg_color=SURFACE_RAISED,
-            icon_color=TEXT,
-            border_color=BORDER,
+            bg_color=T.SURFACE_RAISED,
+            icon_color=T.TEXT,
+            border_color=T.BORDER,
             pos_hint={"center_y": 0.5},
         )
         next_button.bind(on_release=lambda *_: self.change_month(1))
@@ -219,7 +259,7 @@ class CalendarScreen(BoxLayout):
         weekdays = GridLayout(cols=7, size_hint_y=None, height=dp(20), spacing=dp(4))
         for day in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"):
             weekdays.add_widget(
-                Label(text=day, color=TEXT_MUTED, font_size=dp(11.5), bold=True)
+                Label(text=day, color=T.TEXT_MUTED, font_size=dp(11.5), bold=True)
             )
         self.cal_card.add_widget(weekdays)
 
@@ -234,7 +274,7 @@ class CalendarScreen(BoxLayout):
         # Selected date bar
         sel_row = BoxLayout(size_hint_y=None, height=dp(28), spacing=dp(8))
         self.selected_label = Label(
-            color=TEXT,
+            color=T.TEXT,
             font_size=dp(18),
             bold=True,
             halign="left",
@@ -243,7 +283,7 @@ class CalendarScreen(BoxLayout):
         self.selected_label.bind(size=self.selected_label.setter("text_size"))
         self.day_count_label = Label(
             text="",
-            color=ACCENT_LIGHT,
+            color=T.ACCENT_LIGHT,
             font_size=dp(12),
             bold=True,
             size_hint_x=None,
@@ -259,16 +299,16 @@ class CalendarScreen(BoxLayout):
         action_row = BoxLayout(size_hint_y=None, height=dp(44), spacing=dp(10))
         add_button = RoundedButton(
             text="+  Add a Task",
-            bg_color=ACCENT,
+            bg_color=T.ACCENT,
             radius=dp(14),
             font_size=dp(14),
         )
         add_button.bind(on_release=lambda *_: self.show_add_task())
         days_off_button = RoundedButton(
             text="Sick / Vacation",
-            bg_color=SURFACE_RAISED,
-            text_color=TEXT_SECONDARY,
-            border_color=BORDER_STRONG,
+            bg_color=T.SURFACE_RAISED,
+            text_color=T.TEXT_SECONDARY,
+            border_color=T.BORDER_STRONG,
             radius=dp(14),
             font_size=dp(14),
         )
@@ -286,6 +326,64 @@ class CalendarScreen(BoxLayout):
         self.task_list.bind(minimum_height=self.task_list.setter("height"))
         self.task_scroll.add_widget(self.task_list)
         self.task_scroll.size_hint_y = 1
+        self.add_widget(self.task_scroll)
+
+    def _build_cadence(self):
+        from cadence_widgets import GroupedList, title_label
+
+        self.padding = (dp(20), dp(20), dp(20), dp(10))
+        self.spacing = dp(14)
+        header = BoxLayout(size_hint_y=None, height=dp(38), spacing=dp(8))
+        previous = VectorIconButton(
+            icon="left", size=(dp(36), dp(36)), bg_color=T.SURFACE_RAISED,
+            icon_color=T.TEXT, border_color=None, pos_hint={"center_y": 0.5},
+        )
+        previous.bind(on_release=lambda *_: self.change_month(-1))
+        self.month_label = headline_label("", dp(20), halign="center")
+        next_button = VectorIconButton(
+            icon="right", size=(dp(36), dp(36)), bg_color=T.SURFACE_RAISED,
+            icon_color=T.TEXT, border_color=None, pos_hint={"center_y": 0.5},
+        )
+        next_button.bind(on_release=lambda *_: self.change_month(1))
+        header.add_widget(previous)
+        header.add_widget(self.month_label)
+        header.add_widget(next_button)
+        self.add_widget(header)
+
+        self.cal_card = BoxLayout(
+            orientation="vertical", spacing=dp(6), padding=dp(12),
+            size_hint_y=None, height=dp(286),
+        )
+        apply_card(self.cal_card, bg=T.SURFACE, no_border=True, radius=T.RADIUS_CARD)
+        weekdays = GridLayout(cols=7, size_hint_y=None, height=dp(18))
+        for day in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"):
+            weekdays.add_widget(Label(text=day, color=T.TEXT_SECONDARY, font_size=dp(11)))
+        self.cal_card.add_widget(weekdays)
+        self.calendar_grid = GridLayout(cols=7, spacing=(0, dp(2)))
+        self.cal_card.add_widget(self.calendar_grid)
+        self.add_widget(self.cal_card)
+
+        sel_row = BoxLayout(size_hint_y=None, height=dp(30), spacing=dp(8))
+        self.selected_label = title_label("", dp(16))
+        sel_row.add_widget(self.selected_label)
+        days_off_button = chip_button("Sick / Vacation", height=dp(28), pos_hint={"center_y": 0.5})
+        days_off_button.color = T.TEXT
+        days_off_button.bind(on_release=lambda *_: self.show_days_off())
+        add_button = chip_button(
+            "+ Add task", height=dp(28), bg_color=T.ACCENT, pos_hint={"center_y": 0.5}
+        )
+        add_button.color = T.TEXT_ON_ACCENT
+        add_button.bind(on_release=lambda *_: self.show_add_task())
+        sel_row.add_widget(days_off_button)
+        sel_row.add_widget(add_button)
+        self.add_widget(sel_row)
+        self.day_count_label = Label()  # not shown in Cadence
+
+        self.task_scroll = ScrollView(
+            do_scroll_x=False, do_scroll_y=True, scroll_type=["bars", "content"],
+        )
+        self.task_list = GroupedList()
+        self.task_scroll.add_widget(self.task_list)
         self.add_widget(self.task_scroll)
 
     def change_month(self, amount):
@@ -323,7 +421,7 @@ class CalendarScreen(BoxLayout):
         )
         intro = Label(
             text="Exclude sick days or vacation from your planning statistics.",
-            color=TEXT_SECONDARY,
+            color=T.TEXT_SECONDARY,
             font_size=dp(13.5),
             size_hint_y=None,
             height=dp(38),
@@ -343,12 +441,14 @@ class CalendarScreen(BoxLayout):
 
         date_row = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(8))
         start_input = StyledTextInput(
+            bg_color=popup_input_bg(),
             text=self.selected_date.isoformat(),
             hint_text="Start (YYYY-MM-DD)",
             multiline=False,
             font_size=dp(14),
         )
         end_input = StyledTextInput(
+            bg_color=popup_input_bg(),
             text=self.selected_date.isoformat(),
             hint_text="End (YYYY-MM-DD)",
             multiline=False,
@@ -360,7 +460,7 @@ class CalendarScreen(BoxLayout):
 
         error = Label(
             text="",
-            color=DANGER,
+            color=T.DANGER,
             font_size=dp(12.5),
             size_hint_y=None,
             height=dp(20),
@@ -368,7 +468,7 @@ class CalendarScreen(BoxLayout):
         content.add_widget(error)
         add_button = RoundedButton(
             text="Save Days Off",
-            bg_color=ACCENT,
+            bg_color=T.ACCENT,
             size_hint_y=None,
             height=dp(44),
         )
@@ -378,7 +478,7 @@ class CalendarScreen(BoxLayout):
         saved.bind(minimum_height=saved.setter("height"))
         reg_lbl = Label(
             text="REGISTERED DAYS",
-            color=TEXT_MUTED,
+            color=T.TEXT_MUTED,
             bold=True,
             font_size=dp(11),
             size_hint_y=None,
@@ -406,7 +506,7 @@ class CalendarScreen(BoxLayout):
                 saved.add_widget(
                     Label(
                         text="No days off registered yet.",
-                        color=TEXT_MUTED,
+                        color=T.TEXT_MUTED,
                         font_size=dp(13),
                         size_hint_y=None,
                         height=dp(36),
@@ -420,10 +520,10 @@ class CalendarScreen(BoxLayout):
                     spacing=dp(8),
                     padding=(dp(10), dp(4)),
                 )
-                apply_card(row, bg=SURFACE, border=BORDER, radius=dp(10))
+                apply_card(row, bg=T.SURFACE, border=T.BORDER, radius=dp(10))
                 lbl = Label(
                     text=f"{entry['type']}: {entry['start']} – {entry['end']}",
-                    color=TEXT,
+                    color=T.TEXT,
                     font_size=dp(12),
                     halign="left",
                     valign="middle",
@@ -434,9 +534,9 @@ class CalendarScreen(BoxLayout):
                     text="Remove",
                     size_hint_x=None,
                     width=dp(74),
-                    bg_color=mix(SURFACE_RAISED, DANGER, 0.25),
-                    text_color=mix(TEXT, DANGER, 0.55),
-                    border_color=with_alpha(DANGER, 0.50),
+                    bg_color=mix(T.SURFACE_RAISED, T.DANGER, 0.25),
+                    text_color=mix(T.TEXT, T.DANGER, 0.55),
+                    border_color=with_alpha(T.DANGER, 0.50),
                     radius=dp(9),
                     font_size=dp(12),
                 )
@@ -478,7 +578,11 @@ class CalendarScreen(BoxLayout):
         year = self.current_date.year
         month = self.current_date.month
         weeks = calendar.Calendar().monthdayscalendar(year, month)
-        self.cal_card.height = dp(86) + len(weeks) * dp(40)
+        if T.IS_CADENCE:
+            self.cal_card.height = dp(48) + len(weeks) * dp(42)
+        else:
+            self.cal_card.height = dp(86) + len(weeks) * dp(40)
+        cell_cls = CadenceDayCell if T.IS_CADENCE else CalendarDayCell
         today = date.today()
         for week in weeks:
             for day in week:
@@ -486,7 +590,7 @@ class CalendarScreen(BoxLayout):
                     self.calendar_grid.add_widget(Widget())
                     continue
                 cell_date = date(year, month, day)
-                cell = CalendarDayCell(
+                cell = cell_cls(
                     day=day,
                     is_selected=(cell_date == self.selected_date),
                     is_today=(cell_date == today),
@@ -498,6 +602,9 @@ class CalendarScreen(BoxLayout):
         self.update_tasks()
 
     def update_tasks(self):
+        if T.IS_CADENCE:
+            self._update_tasks_cadence()
+            return
         self.selected_label.text = self.selected_date.strftime("%A, %d %B")
         self.task_list.clear_widgets()
         tasks = self.task_manager.get_tasks_for_date(self.selected_date)
@@ -510,10 +617,10 @@ class CalendarScreen(BoxLayout):
                 size_hint_y=None,
                 height=dp(78),
             )
-            apply_card(empty, bg=SURFACE, border=BORDER, radius=dp(16))
+            apply_card(empty, bg=T.SURFACE, border=T.BORDER, radius=dp(16))
             lbl = Label(
                 text="No tasks scheduled for this day.",
-                color=TEXT_MUTED,
+                color=T.TEXT_MUTED,
                 font_size=dp(14),
                 halign="center",
                 valign="middle",
@@ -529,6 +636,22 @@ class CalendarScreen(BoxLayout):
                     lambda c=category, t=task: self.show_task_info(c, t),
                 )
             )
+
+    def _update_tasks_cadence(self):
+        from cadence_widgets import CompactTaskRow, empty_card
+
+        self.selected_label.text = self.selected_date.strftime("%A, %d %b")
+        tasks = self.task_manager.get_tasks_for_date(self.selected_date)
+        if not tasks:
+            self.task_list.set_rows([])
+            self.task_list.add_widget(empty_card(
+                "Nothing planned", "No tasks scheduled for this day."
+            ))
+            return
+        self.task_list.set_rows([
+            CompactTaskRow(task, lambda c=category, t=task: self.show_task_info(c, t))
+            for category, task in tasks
+        ])
 
     def notify_tasks_changed(self):
         if self.on_tasks_changed:
