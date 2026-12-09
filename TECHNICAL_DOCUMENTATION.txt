@@ -1,0 +1,439 @@
+MY TASK APP — TECHNICAL DOCUMENTATION
+=====================================
+
+Document status
+---------------
+Documentation date: 2026-12-09
+Git commit reference: Unavailable. This workspace has no Git repository and
+the Git executable is not installed; no commit hash can be verified.
+Source of truth: Current active Python modules in the project root.
+
+The previously named TECHNICAL_DOCUMENTATION.txt was not present in the
+project or the user's workspace when this update was requested. This file is
+therefore a source-verified replacement document, not a line-by-line revision
+of an earlier copy. The project also has no dependency manifest or automated
+test suite in its root.
+
+
+1. PROJECT OVERVIEW
+-------------------
+My Task App is a Kivy task-planning application. It has six horizontally
+navigable pages, with a bottom navigation bar:
+
+  1. Today
+  2. Tasks (category selection and category task lists)
+  3. Calendar
+  4. Progress Tracker
+  5. Realistic Planning
+  6. Notes
+
+The carousel starts at index 0, so Today is the launch page. At app startup,
+task history and registered days off are loaded from the Kivy user data
+directory. A delayed launch callback may show supportive reminders for
+overdue, unfinished tasks.
+
+The old combined "History & Progress" view has been replaced by Progress
+Tracker and Realistic Planning. The former MyTaskApp.refresh_progress()
+history-list renderer no longer exists; each new page owns its display and
+refresh method.
+
+
+2. IMPLEMENTATION AND MODULES
+----------------------------
+
+main.py
+  MyTaskApp wires the six pages, storage initialization, global refreshes,
+  launch reminder, and navigation. TodayTaskList and its related row/grip
+  classes support individual task ordering. IconButton draws vector
+  navigation icons and displays their labels. CategoryTile draws category
+  illustrations.
+
+  Key functions:
+    overdue_task_reminders(today=None)
+      Selects unfinished overdue task records for a launch reminder. Groups
+      occurrences sharing a recurrence_id, orders reminders by delay, and
+      skips today's reminders if today is a registered day off.
+    MyTaskApp.build()
+      Configures task and time-off JSON storage; builds the carousel in the
+      order listed above.
+    MyTaskApp.on_start()
+      Schedules show_launch_reminders() 0.4 seconds after startup.
+    MyTaskApp.show_launch_reminders()
+      Presents a dismissible "A gentle check-in" popup if qualifying tasks
+      exist.
+    MyTaskApp.refresh_today(), refresh_all()
+      Rebuilds the Today task list and refreshes the Calendar, Progress
+      Tracker, and Realistic Planning pages after task changes.
+
+task_manager.py
+  TaskManager operates on the shared TASKS mapping from task_data.py.
+  It adds historical metadata to task records and persists the mapping to
+  task_history.json.
+
+  Key functions:
+    configure_storage(path), _ensure_history(task, category), _save_tasks()
+      Load the JSON mapping once, fill missing historical fields for existing
+      records, and save through a temporary file followed by replacement.
+    get_tasks(category)
+      Return open tasks for a category, excluding cancelled, completed and
+      could-not-complete tasks. Recurring series are represented once.
+    get_tasks_for_date(target_date)
+      Generate any recurring occurrence due on the queried date and return
+      open, non-cancelled tasks scheduled that day. It does not backfill every
+      missed occurrence; generation is date-specific.
+    add_task(...), update_task(...), assign_date(...)
+      Add or edit task details. Edits preserve original fields and record a
+      manual postponement when both old and new assigned dates exist and
+      differ.
+    complete_task(task)
+      Sets completed=True and records completed_at as today's ISO date.
+    mark_could_not_complete(task, partial_percent=0)
+      Records could_not_complete, partial_percent and outcome_at. This outcome
+      is separate from task completion and is not treated as completed in
+      Progress Tracker totals.
+    delete_task(category, task, occurrence_only=False)
+      Retains the record but marks it cancelled. For a selected recurring
+      calendar occurrence it instead adds that occurrence's date to the
+      root series excluded_dates (and marks a generated occurrence cancelled).
+      Deleting a series marks records in the series cancelled.
+    _record_postponement(task, previous_date, new_date, kind)
+      Appends a manual or automatic rescheduling event and updates the event
+      count.
+    _apply_carry_forward(tasks)
+      For eligible overdue tasks with carry_forward enabled, moves current
+      due_date to today, records an automatic postponement event and persists.
+    generate_recurring_tasks(category, task, until_date)
+      Creates at most the occurrence due on until_date when it aligns with the
+      recurrence interval; avoids duplicates and excluded dates.
+
+task_analytics.py
+  Shared calculation functions for both analytics pages:
+    all_tasks(), task_date(), task_category(), task_priority()
+      Enumerate active task records and resolve immutable original planning
+      fields, with fallbacks for older records.
+    in_range_tasks(start, end, category=None, priority=None)
+      Select non-cancelled records by original assigned date, category and
+      priority, excluding tasks originally planned on registered days off.
+    completed(task), completion_date(task), is_on_time(task)
+      Resolve completion state and compare actual completion date with the
+      original assigned date. On-time means completed_at <= original_due_date.
+    postponed_days(task)
+      Returns the non-day-off calendar-day difference between original_due_date
+      and current due_date, floored at zero. This is net date movement, not an
+      event count.
+    date_bounds(period), trend_periods(mode), planning_periods(mode),
+    period_label(start, end, mode)
+      Build daily, weekly, monthly, and filter-specific date ranges.
+    period_progress(start, end), category_progress(start, end, category)
+      Compute eventual completion totals and per-category completion totals.
+    planning_summary(start, end)
+      Rule-based summary; requires at least five planned records before
+      generating personalized patterns and applies minimum sample thresholds
+      for category observations.
+
+progress_screen.py
+  ProgressTrackerScreen builds four independently refreshed sections:
+    _build_overview() / _update_overview()
+      Donut, planned/completed totals, high-importance totals (4–5 stars),
+      remaining and additional unplanned completions. Filter: Today, This week,
+      This month.
+    _build_categories() / _update_categories()
+      One horizontal progress bar per category, with an independent period
+      filter.
+    _build_trends() / _update_trends()
+      Priority-stacked bars in Percentage or Task count mode. Periods:
+      Daily (last 7 dates), Weekly (last 6 weeks), Monthly (last 6 months).
+      Tapping a bar opens period statistics, priority completion counts, and
+      additional-unplanned-completion count.
+    _build_heatmap() / _update_heatmap()
+      Calendar heatmap with Completion rate or Tasks completed mode, month
+      navigation, future-date distinction and date details.
+  Supporting drawing widgets include DonutChart, HorizontalProgress and
+  StackedBar. Progress category colours are defined separately from task
+  priority colours in task_analytics.py.
+
+planning_screen.py
+  PlanningScreen builds five sections:
+    _build_summary() / _update_summary()
+      Rule-based observations filtered by This week or This month.
+    _build_planned_vs_done() / _update_plot1()
+      Planned vs. on-time-completed grouped bars. Independent category,
+      priority and This week / This month / Last 6 months filters.
+    _build_postponement_duration() / _update_plot2()
+      Postponed task counts binned at 1, 2–3, 4–7, 8–14 and 15+ days, stacked
+      by priority; clicking a bin opens matching task names, dates and durations.
+    _build_postponement_rate() / _update_plot3()
+      Priority-wise unique postponed/total counts and percentages, with
+      category and period filters.
+    _build_accuracy() / _update_plot4()
+      Line chart for on-time completion rate by daily, weekly or monthly
+      periods, with category and priority filters.
+  GroupedBars and PlanningLineChart provide canvas-based visualizations.
+
+calendar_screen.py
+  CalendarScreen renders a month grid, selects a date, adds tasks through the
+  shared CategoryScreen form, and shows tasks scheduled on the selected date.
+  show_days_off() opens the sick/vacation registration UI. update_calendar()
+  shows registered days off with a marker and refreshes task indicators.
+
+category_screen.py
+  CategoryScreen presents category tasks, shared add/edit task form, task
+  details, completion actions and could-not-complete flow. RecurringChoice
+  provides the Yes/No control; selecting Yes reveals recurrence interval input.
+  The task form allows an optional due date; recurring tasks require a start
+  date and an interval. Calendar creation uses the same form with a selected
+  date and category selection enabled.
+
+time_off.py
+  Stores registered sick/vacation ranges in days_off.json. add_day_off(),
+  remove_day_off(), entries() and is_day_off() are used by Calendar and
+  analytics. count_non_day_off_days() and elapsed_days_excluding_time_off()
+  calculate elapsed planning days while excluding registered dates.
+
+notes_screen.py
+  NotesScreen stores titled free-text notes and list text in notes.json.
+  Notes can be created, edited, deleted and reordered. Loading and saving
+  validate/use JSON and surface storage errors in the Notes UI.
+
+task_data.py
+  Defines the category-keyed TASKS mapping and priority/category color maps.
+  Seed task examples are used when no saved task-history file exists.
+
+task_widgets.py
+  StarDisplay draws vector stars; TaskRow renders a priority-coloured task
+  row, task name, and importance stars.
+
+ui_components.py
+  RoundedButton is the shared canvas-drawn rounded button widget.
+
+bugged/
+  Contains legacy/bugged source snapshots. These files are not imported by the
+  active application modules described above and are not the runtime source of
+  truth.
+
+
+3. DEPENDENCIES AND RUNTIME
+---------------------------
+Direct third-party runtime dependency:
+  Kivy. The implementation uses Kivy App, Clock, graphics instructions,
+  metrics, Carousel and standard Kivy widgets.
+
+The source was runtime-smoke-tested with Kivy 2.3.1 on Python 3.11.18.
+Python standard-library modules used include calendar, datetime, json, math,
+os, pathlib and uuid. There is no requirements.txt, pyproject.toml or other
+dependency manifest in the project root, so a complete reproducible package
+lock or declared minimum version is not available.
+
+
+4. DATA MODEL AND PERSISTENCE
+-----------------------------
+
+In-memory task collection:
+  TASKS: dict[str, list[dict]]
+    Keys are category names. Values are task records. The active categories
+    are Cleaning Chores, Finances, Shopping, Self-Wellness and
+    Miscellaneous Chores.
+
+Persisted task-history record fields:
+  task_id                 Unique UUID for the task occurrence/record.
+  name                    Display name.
+  priority                Current priority.
+  stars                   Current importance rating, normally 1–5.
+  recurring               Whether the task recurs.
+  recurrence_days         Interval in days.
+  recurrence_id           Series identifier for recurring records.
+  recurrence_start        Current recurrence schedule anchor.
+  recurrence_instance    True for generated occurrences.
+  carry_forward           Whether overdue task auto-moves to today.
+  due_date                Current assigned date, ISO YYYY-MM-DD or null.
+  original_due_date       Original assigned date, retained when rescheduled.
+  original_category       Category at task creation, retained for analytics.
+  original_priority       Priority at task creation, retained for analytics.
+  original_stars          Importance at task creation.
+  created_at              Local timestamp in ISO format.
+  completed               Completion boolean.
+  completed_at            Actual completion date, set when marked complete.
+  could_not_complete      Separate outcome boolean.
+  partial_percent         Recorded partial progress for that outcome.
+  outcome_at              Date when the separate outcome was recorded.
+  postponement_history    Event list with previous_date, new_date,
+                          recorded_at and type ("manual"/"automatic").
+  postponement_count      Number of recorded postponement events.
+  cancelled               Cancellation boolean; cancelled records are retained.
+  cancelled_at            Date of cancellation.
+  excluded_dates          Recurrence dates suppressed by occurrence deletion.
+
+Some fields are conditional (for example recurrence_id applies to recurring
+tasks). Legacy or seeded records are completed with defaults by
+TaskManager._ensure_history(). Earlier completion dates or postponement events
+cannot be reconstructed from records that did not store them.
+
+Persistent files, all located in Kivy's user_data_dir:
+  task_history.json       Category-keyed task records. TaskManager writes via
+                          a temporary sibling file and replacement.
+  days_off.json           List of {start, end, type} date-range objects.
+  notes.json              List of {title, content} note objects.
+
+JSON writes are local to the device; there is no remote database or AI API.
+
+
+5. FEATURE BEHAVIOR
+-------------------
+
+Task scheduling and recurrence
+  Tasks may be assigned a date. Recurring tasks require a start date and a
+  positive recurrence_days interval. Calendar queries generate only a due
+  occurrence for the requested date, rather than generating every prior
+  occurrence. A recurring series is shown once in a category list; calendar
+  occurrences are separate records and use distinct task_id values.
+
+  Deleting a non-recurring task marks it cancelled and keeps its history.
+  Deleting one recurring calendar occurrence records its date in the root's
+  excluded_dates. Deleting a recurring series marks all its records cancelled.
+  Completed and could-not-complete tasks are hidden from open task lists.
+
+Launch reminders
+  Reminders are evaluated at launch against the original and current due dates.
+  An unfinished task is considered overdue when it is due by today and its
+  delay, excluding registered days off, is greater than:
+    - 2 days for "Urgent + Important";
+    - 4 days for all other priorities.
+  Completed, cancelled and could-not-complete records are skipped. The root
+  recurring template is skipped; generated occurrences are grouped by
+  recurrence_id. A reminder is not shown when today is a registered day off.
+  Reminder wording is supportive and the popup is dismissible with "Got it".
+
+Days off
+  Users register a single date or inclusive date range as "Sick day" or
+  "Vacation" from the Calendar page. Entries persist and can be removed.
+  Analytics exclude tasks whose original planned date is a registered day off.
+  Additional unplanned completion counts and heatmap task counts also exclude
+  work completed on a registered day off. Postponement elapsed-day calculations
+  skip registered days. Registered days do not modify task due dates.
+
+
+6. ANALYTICAL DEFINITIONS
+-------------------------
+
+Shared date and filtering rules
+  Statistics use original_due_date (falling back to due_date for legacy data)
+  to attribute planned work to a period. Current due_date is used to calculate
+  net postponement duration. Cancelled tasks and plans assigned to registered
+  days off are excluded. Future planned dates are clipped/excluded where the
+  respective screen calculates current-period data.
+
+Progress Tracker
+  Overall planned completion:
+    100 * count(completed planned records) / count(planned records)
+  "Completed" here means completed=True, even if completed after the original
+  date; could-not-complete outcomes are not completed. If the denominator is
+  zero, the UI says "No tasks planned".
+
+  High importance:
+    Original importance stars >= 4, with completed/total counts.
+
+  Additional unplanned completions:
+    Completed records without a planned date whose completed_at is in the
+    selected period. They are reported separately and do not increase the
+    planned completion percentage.
+
+  Category progress:
+    Category completed planned records / category planned records * 100.
+    Empty categories display "No tasks planned".
+
+  Completion trend bars:
+    Each period is based on original planned dates. In percentage mode, each
+    priority segment is completed records of that priority / all planned
+    records in the period; the neutral remainder is unfinished planned work.
+    In Task count mode, segments are counts and the full bar represents planned
+    count using the largest displayed period as scale. A period with no plans
+    displays "No data". Bar details show planned/completed totals, percentage,
+    priority-specific completions and unplanned completion count.
+
+  Heatmap:
+    Completion-rate colors use eventual completed status among tasks originally
+    planned on that date. A date with no plan has a separate neutral color; 0%
+    planned completion has the lightest turquoise.
+    Tasks-completed mode counts completed_at on each date, including unplanned
+    tasks, excluding completions on a registered day off. Future dates are
+    disabled and visually distinct.
+    Date details list tasks planned for that original date, split by completed
+    status. Thus a task completed late still contributes to eventual progress
+    for its original planned date; it appears on its actual completion date in
+    task-count heatmap mode.
+
+Realistic Planning
+  On-time completion:
+    A planned task is on time when completed=True and
+    completed_at <= original_due_date. This measures against the original
+    assigned date, irrespective of later current due_date.
+
+  Planned vs. completed chart:
+    Planned count and on-time-completed count are grouped by daily, weekly or
+    monthly interval. The summary percentage is total on-time completions /
+    total planned tasks, not an average of per-period percentages. Daily
+    averages divide counts by elapsed non-day-off dates through today.
+    Personalized workload text is only enabled when at least five records are
+    available.
+
+  Postponement duration:
+    Net postponement = max(0, current_due_date - original_due_date), measured
+    in calendar days but excluding registered days off. Bins are 1, 2–3, 4–7,
+    8–14, and 15+ days. Records with a positive net duration are counted once
+    per task record and stacked by original priority. Number of postponement
+    events is displayed separately from net duration.
+
+  Postponement rate:
+    Number of records with positive net postponement / planned records in that
+    original priority * 100. Category and period filters are applied to the
+    originally assigned date. Each occurrence record is counted separately.
+
+  Planning accuracy line:
+    On-time completions / eligible original plans * 100, by selected period.
+    Plans whose original due date is in the future are excluded; tasks due
+    today are included only if completed today. Empty periods are represented
+    as missing values. Current/previous displayed rates use the latest two
+    non-empty periods. Change is a percentage-point difference.
+
+  Planning summary:
+    Uses the selected week/month's planned records through today. Under five
+    records, it returns an insufficient-data message. Supported observations
+    include overall on-time rate, sufficiently sampled category differences,
+    and at least three important postponed records. Wording is rule-based and
+    does not infer a user's motivation.
+
+
+7. IMPLEMENTATION NOTES AND LIMITATIONS
+---------------------------------------
+  - Persistence was added after the task model initially existed only in
+    memory. Existing task records receive missing metadata when storage is
+    initialized; history not recorded at the time cannot be inferred later.
+  - Older completed records without completed_at do not have a reliable
+    completion date, so they cannot contribute to on-time or actual-date
+    completion calculations unless a date was recorded.
+  - A postponement event is recorded only when an old and new date both exist.
+    Clearing a due date is not recorded as a postponement.
+  - Net postponement bars use original and current dates; event history is
+    separately available as a count and does not determine the duration bins.
+  - Progress completion trends are grouped by original planned date and
+    completed status. They represent eventual completion of each planned
+    cohort, not a count of the date the task was actually completed.
+  - The project has no declared dependency lock, packaged migration framework,
+    external synchronization or automated test suite.
+  - The "bugged" directory is a retained legacy snapshot and should not be
+    treated as the active implementation.
+
+
+8. VERIFICATION BASIS
+---------------------
+The current source was cross-checked across main.py, task_manager.py,
+task_analytics.py, progress_screen.py, planning_screen.py, calendar_screen.py,
+category_screen.py, time_off.py, notes_screen.py, task_data.py, task_widgets.py
+and ui_components.py.
+
+Runtime smoke checks in the installed Kivy 2.3.1 / Python 3.11.18 environment
+verified app construction, six-page navigation, task-history persistence,
+manual/automatic postponement records, recurrence occurrence deduplication,
+the planned-versus-on-time example, day-off persistence and statistical
+exclusion, launch reminder thresholds, and Python syntax for active modules.
+No Git commit identifier was available for this documentation build.

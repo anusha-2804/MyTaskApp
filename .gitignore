@@ -1,0 +1,27 @@
+# Python cache and compiled files
+__pycache__/
+*.pyc
+
+# Old code and backups
+bugged/
+task_app_restore_before_zip.zip
+task_app_restore_before_zip/
+
+# Personal data and databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Virtual environments
+.venv/
+venv/
+
+# Android build files
+.buildozer/
+build/
+dist/
+*.apk
+
+# Secrets and logs
+.env
+*.log

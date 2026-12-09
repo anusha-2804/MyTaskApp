@@ -21,7 +21,7 @@ class RoundedButton(Button):
 
         self.color = text_color
         self.bold = True
-        self.font_size = dp(15)
+        self.font_size = dp(17)
 
         with self.canvas.before:
             self.bg = Color(*self.bg_color)

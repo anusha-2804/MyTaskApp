@@ -45,15 +45,23 @@ TASKS = {
 PRIORITY_COLORS = {
 
     "Urgent + Important":
-        (0.95, 0.77, 0.77, 1),
+        (0.88, 0.48, 0.56, 1),
 
     "Urgent + Not Important":
-        (0.98, 0.87, 0.73, 1),
+        (0.92, 0.66, 0.37, 1),
 
     "Not Urgent + Important":
-        (0.78, 0.87, 0.97, 1),
+        (0.50, 0.66, 0.86, 1),
 
     "Not Urgent + Not Important":
-        (0.87, 0.90, 0.90, 1),
+        (0.61, 0.71, 0.68, 1),
 
+}
+
+CATEGORY_COLORS = {
+    "Cleaning Chores": (0.25, 0.40, 0.49, 1),
+    "Finances": (0.43, 0.30, 0.48, 1),
+    "Shopping": (0.20, 0.43, 0.39, 1),
+    "Self-Wellness": (0.50, 0.33, 0.35, 1),
+    "Miscellaneous Chores": (0.39, 0.37, 0.26, 1),
 }
