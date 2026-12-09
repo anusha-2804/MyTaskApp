@@ -9,5 +9,5 @@ Changes made:
 - fixed "save days off" button
 - UI changes to - pop up screen - Sick days and vacation
 - new app icon - buildozer specs
-- changed to readme
+
 
