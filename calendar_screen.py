@@ -6,19 +6,18 @@ from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
 from kivy.uix.button import Button
 from kivy.uix.scrollview import ScrollView
-from kivy.uix.popup import Popup
 from kivy.uix.spinner import Spinner
 from kivy.uix.textinput import TextInput
 from kivy.metrics import dp
-from kivy.graphics import Color, Rectangle
+from kivy.graphics import Color, Line, Rectangle
 
 from task_manager import TaskManager
 from task_data import TASKS
 from task_widgets import TaskRow
+from kivy.uix.popup import Popup
 from ui_components import RoundedButton
 from category_screen import CategoryScreen
-from time_off import add_day_off, entries as day_off_entries, remove_day_off
-from time_off import is_day_off
+from time_off import add_day_off, is_day_off
 
 TURQUOISE = (0.72, 0.56, 0.92, 1)
 DARK = (0.95, 0.92, 1, 1)
@@ -66,8 +65,11 @@ class CalendarScreen(BoxLayout):
         for day in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"):
             weekdays.add_widget(Label(text=day, color=GREY, font_size=dp(14)))
         self.add_widget(weekdays)
-        self.calendar_grid = GridLayout(cols=7, spacing=dp(4), size_hint_y=None, height=dp(210))
+        self.calendar_grid = GridLayout(
+            cols=7, spacing=dp(4), size_hint_y=None, height=dp(350)
+        )
         self.add_widget(self.calendar_grid)
+        self.bind(size=self.resize_calendar_grid)
         self.selected_label = Label(color=DARK, font_size=dp(18), bold=True,
                                     size_hint_y=None, height=dp(25), halign="left")
         self.add_widget(self.selected_label)
@@ -101,6 +103,11 @@ class CalendarScreen(BoxLayout):
         self.task_scroll.size_hint_y = 1
         self.add_widget(self.task_scroll)
 
+    def resize_calendar_grid(self, *_):
+        self.calendar_grid.height = min(
+            dp(420), max(dp(210), self.height - dp(250))
+        )
+
     def change_month(self, amount):
         month = self.current_date.month + amount
         year = self.current_date.year
@@ -130,17 +137,41 @@ class CalendarScreen(BoxLayout):
 
     def show_days_off(self):
         content = BoxLayout(
-            orientation="vertical", spacing=dp(10), padding=dp(14)
+            orientation="vertical", spacing=dp(12), padding=dp(18)
         )
+        popup_header = BoxLayout(
+            size_hint_y=None, height=dp(48), spacing=dp(8)
+        )
+        popup_header.add_widget(Label(
+            text="Sick days & vacation",
+            color=DARK,
+            font_size=dp(22),
+            bold=True,
+            halign="left"
+        ))
+        close_button = Button(
+            text="×",
+            size_hint_x=None,
+            width=dp(48),
+            background_normal="",
+            background_color=(0.36, 0.25, 0.45, 1),
+            color=DARK,
+            font_size=dp(32),
+            bold=True
+        )
+        popup_header.add_widget(close_button)
+        content.add_widget(popup_header)
         content.add_widget(Label(
             text="Register days to exclude from your statistics",
-            color=DARK, font_size=dp(16), size_hint_y=None, height=dp(42)
+            color=DARK, font_size=dp(20), bold=True,
+            size_hint_y=None, height=dp(54)
         ))
         kind_input = Spinner(
             text="Vacation",
             values=("Sick day", "Vacation"),
             size_hint_y=None,
-            height=dp(44)
+            height=dp(54),
+            font_size=dp(18)
         )
         kind_input.background_normal = ""
         kind_input.background_color = (0.28, 0.20, 0.38, 1)
@@ -148,17 +179,19 @@ class CalendarScreen(BoxLayout):
         content.add_widget(kind_input)
 
         date_row = BoxLayout(
-            size_hint_y=None, height=dp(45), spacing=dp(8)
+            size_hint_y=None, height=dp(54), spacing=dp(8)
         )
         start_input = TextInput(
             text=self.selected_date.isoformat(),
             hint_text="Start (YYYY-MM-DD)",
-            multiline=False
+            multiline=False,
+            font_size=dp(16)
         )
         end_input = TextInput(
             text=self.selected_date.isoformat(),
             hint_text="End (YYYY-MM-DD)",
-            multiline=False
+            multiline=False,
+            font_size=dp(16)
         )
         for field in (start_input, end_input):
             field.background_normal = ""
@@ -170,60 +203,39 @@ class CalendarScreen(BoxLayout):
         content.add_widget(date_row)
 
         error = Label(
-            text="", color=(1, 0.55, 0.55, 1),
-            size_hint_y=None, height=dp(26)
+            text="", color=(1, 0.55, 0.55, 1), font_size=dp(16),
+            size_hint_y=None, height=dp(32)
         )
         content.add_widget(error)
         add_button = RoundedButton(
             text="Save days off", bg_color=TURQUOISE,
-            size_hint_y=None, height=dp(44)
+            size_hint_y=None, height=dp(52)
         )
         content.add_widget(add_button)
 
-        saved = BoxLayout(
-            orientation="vertical", spacing=dp(5), size_hint_y=None
-        )
-        saved.bind(minimum_height=saved.setter("height"))
-        content.add_widget(Label(
-            text="Registered days",
-            color=DARK, bold=True, size_hint_y=None, height=dp(25)
-        ))
-        saved_scroll = ScrollView(
-            do_scroll_x=False, size_hint_y=None, height=dp(125)
-        )
-        saved_scroll.add_widget(saved)
-        content.add_widget(saved_scroll)
         popup = Popup(
-            title="Sick days & vacation",
+            title="",
             title_color=DARK,
+            title_size=dp(1),
             content=content,
-            size_hint=(0.92, 0.84),
+            size_hint=(0.94, 0.82),
             background_color=(0.11, 0.06, 0.18, 1),
             separator_height=0
         )
+        with popup.canvas.after:
+            Color(*TURQUOISE)
+            popup.outline = Line(
+                rectangle=(popup.x, popup.y, popup.width, popup.height),
+                width=dp(1.5)
+            )
 
-        def refresh_saved():
-            saved.clear_widgets()
-            for entry in day_off_entries():
-                row = BoxLayout(
-                    size_hint_y=None, height=dp(38), spacing=dp(5)
-                )
-                row.add_widget(Label(
-                    text=f"{entry['type']}: {entry['start']} – {entry['end']}",
-                    color=DARK, font_size=dp(11), halign="left"
-                ))
-                remove_button = Button(
-                    text="Remove", size_hint_x=None, width=dp(72),
-                    background_normal="", background_color=(0.60, 0.25, 0.32, 1),
-                    color=DARK
-                )
-                remove_button.bind(
-                    on_release=lambda _button, selected=entry:
-                    (remove_day_off(selected), refresh_saved(),
-                     self._refresh_after_days_off())
-                )
-                row.add_widget(remove_button)
-                saved.add_widget(row)
+        def update_outline(*_):
+            popup.outline.rectangle = (
+                popup.x, popup.y, popup.width, popup.height
+            )
+
+        popup.bind(pos=update_outline, size=update_outline)
+        close_button.bind(on_release=popup.dismiss)
 
         def save_days_off(*_):
             try:
@@ -234,11 +246,10 @@ class CalendarScreen(BoxLayout):
                 error.text = str(exc)
                 return
             error.text = ""
-            refresh_saved()
             self._refresh_after_days_off()
+            popup.dismiss()
 
         add_button.bind(on_release=save_days_off)
-        refresh_saved()
         popup.open()
 
     def _refresh_after_days_off(self):

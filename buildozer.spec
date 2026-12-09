@@ -1,6 +1,6 @@
 [app]
 
-title = MyTaskApp
+title = SelfOrgApp
 package.name = mytaskapp
 package.domain = com.anusha2804
 version = 1.0
@@ -13,6 +13,7 @@ source.exclude_patterns = task_history.json,days_off.json,notes.json,settings.js
 
 requirements = python3,kivy,pyjnius
 orientation = portrait
+icon.filename = %(source.dir)s/icon.png
 android.presplash_color = #170D26
 
 android.api = 33

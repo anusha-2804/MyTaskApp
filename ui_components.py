@@ -22,20 +22,21 @@ class CloseablePopup(Popup):
             wrapper = BoxLayout(orientation="vertical")
             close_row = BoxLayout(
                 size_hint_y=None,
-                height=dp(36),
-                padding=(dp(8), dp(2))
+                height=dp(56),
+                padding=(dp(8), dp(4))
             )
             close_row.add_widget(Widget())
             close_button = Button(
                 text="×",
                 size_hint_x=None,
-                width=dp(72),
+                width=dp(48),
                 background_normal="",
                 background_color=(0.36, 0.25, 0.45, 1),
                 color=(0.95, 0.92, 1, 1),
-                font_size=dp(13)
+                font_size=dp(34),
+                bold=True
             )
-            close_button.bind(on_release=lambda *_: self.dismiss())
+            close_button.bind(on_release=self.dismiss)
             close_row.add_widget(close_button)
             wrapper.add_widget(close_row)
             wrapper.add_widget(content)

@@ -1,6 +1,7 @@
 import calendar
 from datetime import date, timedelta
 
+from kivy.clock import Clock
 from kivy.graphics import Color, Line, Rectangle
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
@@ -16,7 +17,9 @@ from task_analytics import (
     task_priority, trend_periods
 )
 from task_data import PRIORITY_COLORS, TASKS, display_category_name
-from time_off import is_day_off
+from time_off import (
+    entries as day_off_entries, is_day_off, remove_day_off
+)
 from ui_components import CloseablePopup as Popup, ResponsiveScrollView
 
 
@@ -516,6 +519,29 @@ class ProgressTrackerScreen(BoxLayout):
             size_hint_y=None, height=dp(130)
         )
         card.add_widget(self.heat_detail)
+        card.add_widget(label(
+            text="Days off due to sickness or leisure",
+            bold=True,
+            font_size=dp(14),
+            size_hint_y=None,
+            height=dp(24),
+            halign="left"
+        ))
+        self.registered_days = BoxLayout(
+            orientation="vertical",
+            spacing=dp(5),
+            size_hint_y=None
+        )
+        self.registered_days.bind(
+            minimum_height=self.registered_days.setter("height")
+        )
+        registered_scroll = ResponsiveScrollView(
+            do_scroll_x=False,
+            size_hint_y=None,
+            height=dp(112)
+        )
+        registered_scroll.add_widget(self.registered_days)
+        card.add_widget(registered_scroll)
         self.content.add_widget(card)
         self._update_heatmap()
 
@@ -601,6 +627,54 @@ class ProgressTrackerScreen(BoxLayout):
                     button.bold = True
                 self.heat_grid.add_widget(button)
         self._show_heat_date(self.selected_heat_date)
+        self._update_registered_days()
+
+    def _update_registered_days(self):
+        self.registered_days.clear_widgets()
+        entries = day_off_entries()
+        if not entries:
+            self.registered_days.add_widget(label(
+                text="No days off registered.",
+                color=MUTED,
+                font_size=dp(12),
+                size_hint_y=None,
+                height=dp(30),
+                halign="left"
+            ))
+            return
+
+        for entry in entries:
+            row = BoxLayout(
+                size_hint_y=None,
+                height=dp(36),
+                spacing=dp(6)
+            )
+            row.add_widget(label(
+                text=(
+                    f"{entry['type']}: {entry['start']} – {entry['end']}"
+                ),
+                font_size=dp(12),
+                halign="left"
+            ))
+            remove_button = Button(
+                text="Remove",
+                size_hint_x=None,
+                width=dp(76),
+                font_size=dp(12),
+                background_normal="",
+                background_color=(0.60, 0.25, 0.32, 1),
+                color=TEXT
+            )
+            remove_button.bind(
+                on_release=lambda _button, selected=entry:
+                self._remove_registered_day(selected)
+            )
+            row.add_widget(remove_button)
+            self.registered_days.add_widget(row)
+
+    def _remove_registered_day(self, entry):
+        remove_day_off(entry)
+        Clock.schedule_once(lambda _dt: self.refresh(), 0)
 
     def _heat_color(self, selected):
         start, end = selected, selected

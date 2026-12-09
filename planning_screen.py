@@ -235,8 +235,30 @@ class PlanningScreen(BoxLayout):
         )
         card.add_widget(self.plot1_chart)
         legend = BoxLayout(size_hint_y=None, height=dp(22), spacing=dp(10))
-        legend.add_widget(label(text="■ Planned", color=TURQUOISE, font_size=dp(11)))
-        legend.add_widget(label(text="■ Completed on time", color=(0.06, 0.43, 0.45, 1), font_size=dp(11)))
+        for legend_text, legend_color in (
+            ("Planned", TURQUOISE),
+            ("Completed on time", (0.06, 0.43, 0.45, 1))
+        ):
+            item = BoxLayout(spacing=dp(4))
+            swatch = Widget(size_hint_x=None, width=dp(10))
+            with swatch.canvas:
+                Color(*legend_color)
+                swatch.rectangle = Rectangle(
+                    pos=(0, 0), size=(dp(10), dp(10))
+                )
+            swatch.bind(
+                pos=lambda widget, value:
+                setattr(widget.rectangle, "pos", (
+                    value[0], widget.center_y - dp(5)
+                )),
+                size=lambda widget, value:
+                setattr(widget.rectangle, "size", (dp(10), dp(10)))
+            )
+            item.add_widget(swatch)
+            item.add_widget(label(
+                text=legend_text, color=TEXT, font_size=dp(11)
+            ))
+            legend.add_widget(item)
         card.add_widget(legend)
         self.plot1_stats = label(
             text="", font_size=dp(12), halign="left",

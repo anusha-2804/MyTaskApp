@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+from uuid import uuid4
 
 from kivy.graphics import Color, Ellipse, Rectangle
 from kivy.metrics import dp
@@ -44,6 +45,7 @@ class NoteCard(BoxLayout):
             **kwargs
         )
         self.note_index = index
+        self.note_id = note["id"]
         with self.canvas.before:
             Color(*NOTE_COLORS[index % len(NOTE_COLORS)])
             self.background_rect = Rectangle(pos=self.pos, size=self.size)
@@ -67,7 +69,7 @@ class NoteCard(BoxLayout):
         self.add_widget(heading)
 
         preview = Label(
-            text=note["content"].strip().replace("\n", "\n"),
+            text=note["content"][:300].strip(),
             color=TEXT,
             font_size=dp(15),
             halign="left",
@@ -87,22 +89,16 @@ class NoteCard(BoxLayout):
             color=TEXT,
             font_size=dp(15)
         )
+        note_id = self.note_id
         open_button.bind(
-            on_release=lambda *_: screen.edit_note(self.note_index)
+            on_release=lambda *_: screen.open_note(note_id)
         )
         self.add_widget(open_button)
         self.open_button = open_button
         self.screen = screen
         self.drag_grip = grip
-
-    def on_touch_down(self, touch):
-        handled = super().on_touch_down(touch)
-        if handled:
-            return True
-        if self.collide_point(*touch.pos):
-            self.screen.begin_note_drag(self, self.drag_grip, touch)
-            return True
-        return False
+        self.title_label = title
+        self.preview_label = preview
 
     def on_touch_move(self, touch):
         if touch.grab_current is self.drag_grip:
@@ -158,21 +154,10 @@ class NoteDragGrip(Widget):
         return super().on_touch_up(touch)
 
 
-class NoteScrollView(ScrollView):
-    def __init__(self, screen, **kwargs):
-        super().__init__(**kwargs)
-        self.screen = screen
-
+class NoteListScrollView(ScrollView):
     def on_touch_down(self, touch):
-        if self.collide_point(*touch.pos):
-            for card in self.screen.note_list.children:
-                if (
-                    isinstance(card, NoteCard)
-                    and card.collide_point(*touch.pos)
-                    and not card.open_button.collide_point(*touch.pos)
-                ):
-                    self.screen.begin_note_drag(card, card.drag_grip, touch)
-                    return True
+        if self.collide_point(*touch.pos) and self.simulate_touch_down(touch):
+            return True
         return super().on_touch_down(touch)
 
 
@@ -192,6 +177,15 @@ class NotesScreen(BoxLayout):
         self.drag_card = None
         self.drag_target = None
         self.editing = False
+        self._editing_note_id = None
+        self.note_cards = []
+        self.note_list = None
+        self.note_card_height = 0
+        self.empty_notes_label = None
+        self.note_list_view = BoxLayout(orientation="vertical")
+        self.note_editor_view = BoxLayout(orientation="vertical")
+        self.add_widget(self.note_list_view)
+        self.add_widget(self.note_editor_view)
         self.load_notes()
         with self.canvas.before:
             Color(*BACKGROUND)
@@ -200,7 +194,7 @@ class NotesScreen(BoxLayout):
             pos=lambda widget, value: setattr(widget.background_rect, "pos", value),
             size=lambda widget, value: setattr(widget.background_rect, "size", value)
         )
-        self.show_note_list()
+        self.show_note_list(refresh=True)
 
     def load_notes(self):
         if not self.storage_path.exists():
@@ -218,14 +212,42 @@ class NotesScreen(BoxLayout):
         ):
             self.storage_error = "Couldn't load notes: notes file has an invalid format."
             return
+        seen_ids = set()
+        changed = False
+        for note in data:
+            note_id = note.get("id")
+            if not isinstance(note_id, str) or not note_id or note_id in seen_ids:
+                note["id"] = str(uuid4())
+                changed = True
+            seen_ids.add(note["id"])
+        if changed:
+            try:
+                self._write_notes(data)
+            except OSError as error:
+                self.storage_error = f"Couldn't update saved notes: {error}"
+                return
         self.notes = data
 
-    def reset_view(self):
-        self.clear_widgets()
+    def _show_view(self, editor):
+        self.editing = editor
+        visible_view = self.note_editor_view if editor else self.note_list_view
+        hidden_view = self.note_list_view if editor else self.note_editor_view
+        visible_view.size_hint_y = 1
+        visible_view.height = 0
+        visible_view.opacity = 1
+        visible_view.disabled = False
+        hidden_view.size_hint_y = None
+        hidden_view.height = 0
+        hidden_view.opacity = 0
+        hidden_view.disabled = True
 
-    def show_note_list(self):
-        self.editing = False
-        self.reset_view()
+    def show_note_list(self, refresh=True):
+        self._show_view(False)
+        if not refresh:
+            return
+        self.note_list_view.clear_widgets()
+        self.note_cards = []
+        self.empty_notes_label = None
         heading = Label(
             text="Notes",
             color=TEXT,
@@ -237,7 +259,7 @@ class NotesScreen(BoxLayout):
             valign="middle"
         )
         heading.bind(size=heading.setter("text_size"))
-        self.add_widget(heading)
+        self.note_list_view.add_widget(heading)
         add_row = AnchorLayout(
             anchor_x="right",
             size_hint_y=None,
@@ -290,7 +312,7 @@ class NotesScreen(BoxLayout):
         action_buttons.add_widget(restore_button)
         action_buttons.add_widget(add_button)
         add_row.add_widget(action_buttons)
-        self.add_widget(add_row)
+        self.note_list_view.add_widget(add_row)
         if self.storage_error:
             error_label = Label(
                 text=self.storage_error,
@@ -300,12 +322,13 @@ class NotesScreen(BoxLayout):
                 halign="left"
             )
             error_label.bind(size=error_label.setter("text_size"))
-            self.add_widget(error_label)
+            self.note_list_view.add_widget(error_label)
             add_button.disabled = True
             return
 
         card_height = max(dp(240), min(dp(380), Window.height * 0.48))
-        scroll = NoteScrollView(self, do_scroll_x=False)
+        self.note_card_height = card_height
+        scroll = NoteListScrollView(do_scroll_x=False, do_scroll_y=True)
         self.note_list = GridLayout(
             cols=2,
             spacing=dp(8),
@@ -315,26 +338,36 @@ class NotesScreen(BoxLayout):
         )
         self.note_list.bind(minimum_height=self.note_list.setter("height"))
         scroll.add_widget(self.note_list)
-        self.add_widget(scroll)
+        self.note_list_view.add_widget(scroll)
 
         if not self.notes:
-            self.note_list.add_widget(Label(
+            self.empty_notes_label = Label(
                 text="Your notes will appear here.",
                 color=MUTED,
                 font_size=dp(17),
                 size_hint_y=None,
                 height=dp(60)
-            ))
-        for index, note in enumerate(self.notes):
-            card = NoteCard(note, index, self)
-            card.size_hint = (1, None)
-            card.height = card_height
-            self.note_list.add_widget(card)
+            )
+            self.note_list.add_widget(self.empty_notes_label)
+        for note in self.notes:
+            self._append_note_card(note)
+
+    def _append_note_card(self, note):
+        if self.note_list is None:
+            return
+        if self.empty_notes_label is not None:
+            self.note_list.remove_widget(self.empty_notes_label)
+            self.empty_notes_label = None
+        card = NoteCard(note, len(self.note_cards), self)
+        card.size_hint = (1, None)
+        card.height = self.note_card_height
+        self.note_list.add_widget(card)
+        self.note_cards.append(card)
 
     def begin_note_drag(self, card, grip, touch):
         self.drag_touch = touch
         self.drag_card = card
-        self.drag_target = card.note_index
+        self.drag_target = card.note_id
         touch.grab(grip)
 
     def move_note_drag(self, touch):
@@ -343,7 +376,7 @@ class NotesScreen(BoxLayout):
             self.drag_card.opacity = 0.65
 
     def end_note_drag(self, touch):
-        source = self.drag_card.note_index if self.drag_card else None
+        source = self.drag_card.note_id if self.drag_card else None
         target = self.drag_target
         if self.drag_card:
             self.drag_card.opacity = 1
@@ -356,13 +389,25 @@ class NotesScreen(BoxLayout):
     def note_index_at(self, position):
         for widget in self.walk():
             if isinstance(widget, NoteCard) and widget.collide_point(*position):
-                return widget.note_index
+                return widget.note_id
         return None
 
     def reorder_note(self, source, target):
         updated_notes = list(self.notes)
-        moved_note = updated_notes.pop(source)
-        updated_notes.insert(target, moved_note)
+        source_index = next(
+            (index for index, note in enumerate(updated_notes)
+             if note["id"] == source),
+            None
+        )
+        target_index = next(
+            (index for index, note in enumerate(updated_notes)
+             if note["id"] == target),
+            None
+        )
+        if source_index is None or target_index is None:
+            return
+        moved_note = updated_notes.pop(source_index)
+        updated_notes.insert(target_index, moved_note)
         try:
             self._write_notes(updated_notes)
         except OSError as error:
@@ -372,10 +417,26 @@ class NotesScreen(BoxLayout):
         self.notes = updated_notes
         self.show_note_list()
 
-    def edit_note(self, index=None):
-        note = self.notes[index] if index is not None else {}
-        self.editing = True
-        self.reset_view()
+    def open_note(self, note_id):
+        if self.editing:
+            return
+        if not any(note["id"] == note_id for note in self.notes):
+            self.storage_error = "Couldn't open note: it no longer exists."
+            self.show_note_list(refresh=True)
+            return
+        self.edit_note(note_id)
+
+    def edit_note(self, note_id=None):
+        if note_id is not None and not any(
+            note["id"] == note_id for note in self.notes
+        ):
+            return
+        note = next(
+            (item for item in self.notes if item["id"] == note_id), {}
+        )
+        self._editing_note_id = note_id
+        self.note_editor_view.clear_widgets()
+        self._show_view(True)
         header = BoxLayout(size_hint_y=None, height=dp(52))
         heading = Label(
             text="Notes",
@@ -396,9 +457,11 @@ class NotesScreen(BoxLayout):
             background_down="",
             background_color=PURPLE
         )
-        back_button.bind(on_release=lambda *_: self.show_note_list())
+        back_button.bind(
+            on_release=lambda *_: self.show_note_list(refresh=True)
+        )
         header.add_widget(back_button)
-        self.add_widget(header)
+        self.note_editor_view.add_widget(header)
 
         title_input = TextInput(
             text=note.get("title", ""),
@@ -415,7 +478,7 @@ class NotesScreen(BoxLayout):
             background_color=INPUT_BG,
             padding=(dp(14), dp(14))
         )
-        self.add_widget(title_input)
+        self.note_editor_view.add_widget(title_input)
 
         toolbar = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(8))
         list_button = RoundedButton(
@@ -431,10 +494,11 @@ class NotesScreen(BoxLayout):
             font_size=dp(14),
             halign="left"
         ))
-        self.add_widget(toolbar)
+        self.note_editor_view.add_widget(toolbar)
 
+        body_text = note.get("content", "")
         body_input = TextInput(
-            text=note.get("content", ""),
+            text=body_text,
             hint_text="Start writing...",
             multiline=True,
             font_size=dp(18),
@@ -446,7 +510,7 @@ class NotesScreen(BoxLayout):
             background_color=INPUT_BG,
             padding=(dp(14), dp(14))
         )
-        self.add_widget(body_input)
+        self.note_editor_view.add_widget(body_input)
 
         def add_list_item(*_):
             body_input.insert_text("\n- ")
@@ -460,39 +524,58 @@ class NotesScreen(BoxLayout):
             size_hint_y=None,
             height=dp(26)
         )
-        self.add_widget(status)
+        self.note_editor_view.add_widget(status)
         actions = BoxLayout(size_hint_y=None, height=dp(50), spacing=dp(10))
         done_button = RoundedButton(
             text="Done",
             bg_color=PURPLE
         )
         actions.add_widget(done_button)
-        if index is not None:
+        if note_id is not None:
             delete_button = RoundedButton(
                 text="Delete Note",
                 bg_color=(0.68, 0.28, 0.38, 1)
             )
             actions.add_widget(delete_button)
             delete_button.bind(
-                on_release=lambda *_: self.delete_note(index)
+                on_release=lambda *_: self.delete_note(note_id)
             )
         else:
             actions.add_widget(Widget())
-        self.add_widget(actions)
+        self.note_editor_view.add_widget(actions)
 
-        done_button.bind(on_release=lambda *_: self.save_note(
-            index, title_input.text.strip(), body_input.text, status
-        ))
+        done_button.bind(
+            on_release=lambda *_: self.save_note(
+                note_id, title_input.text.strip(), body_input.text, status
+            )
+        )
 
-    def save_note(self, index, title, content, status):
+    def save_note(self, note_id, title, content, status):
         if not title and not content.strip():
             status.text = "Add a title or some note text before saving."
             return
         updated_notes = list(self.notes)
-        note_data = {"title": title or "Untitled Note", "content": content}
-        if index is None:
+        if note_id is None:
+            note_data = {
+                "id": str(uuid4()),
+                "title": title or "Untitled Note",
+                "content": content
+            }
             updated_notes.append(note_data)
         else:
+            index = next(
+                (index for index, note in enumerate(updated_notes)
+                 if note["id"] == note_id),
+                None
+            )
+            if index is None:
+                status.text = "Couldn't save note: it no longer exists."
+                return
+            note_data = {
+                "id": note_id,
+                "title": title or "Untitled Note",
+                "content": content
+            }
             updated_notes[index] = note_data
         try:
             self._write_notes(updated_notes)
@@ -500,7 +583,8 @@ class NotesScreen(BoxLayout):
             status.text = f"Couldn't save note: {error}"
             return
         self.notes = updated_notes
-        self.show_note_list()
+        self.storage_error = ""
+        self.show_note_list(refresh=True)
 
     def _write_notes(self, notes):
         self.storage_path.parent.mkdir(parents=True, exist_ok=True)
@@ -512,16 +596,18 @@ class NotesScreen(BoxLayout):
             file.flush()
         temporary_path.replace(self.storage_path)
 
-    def delete_note(self, index):
+    def delete_note(self, note_id):
         updated_notes = [
-            note for note_index, note in enumerate(self.notes)
-            if note_index != index
+            note for note in self.notes if note["id"] != note_id
         ]
+        if len(updated_notes) == len(self.notes):
+            return
         try:
             self._write_notes(updated_notes)
         except OSError as error:
             self.storage_error = f"Couldn't delete note: {error}"
-            self.show_note_list()
+            self.show_note_list(refresh=True)
             return
         self.notes = updated_notes
-        self.show_note_list()
+        self.storage_error = ""
+        self.show_note_list(refresh=True)
