@@ -318,7 +318,7 @@ class CategoryScreen(BoxLayout):
         legend.add_widget(entries)
         return legend
 
-    def show_task_info(self, task, occurrence_only=False):
+    def show_task_info(self, task):
         content = BoxLayout(
             orientation="vertical",
             spacing=dp(12),
@@ -347,6 +347,16 @@ class CategoryScreen(BoxLayout):
         )
         task_title.bind(size=task_title.setter("text_size"))
         content.add_widget(task_title)
+
+        if task.get("recurring") and task.get("recurrence_days"):
+            days = task["recurrence_days"]
+            content.add_widget(Label(
+                text=f"Repeats every {days} day{'s' if days != 1 else ''}",
+                color=(0.72, 0.66, 0.79, 1),
+                font_size=dp(15),
+                size_hint_y=None,
+                height=dp(24)
+            ))
 
         completed = task.get("completed", False)
         could_not_complete = task.get("could_not_complete", False)
@@ -416,17 +426,9 @@ class CategoryScreen(BoxLayout):
                 self.show_task_form(task)
             )
         )
-        def delete_selected_task(*_):
-            self.task_manager.delete_task(
-                self.category,
-                task,
-                occurrence_only=occurrence_only
-            )
-            popup.dismiss()
-            self.refresh_task_list()
-            self.notify_tasks_changed()
-
-        delete_button.bind(on_release=delete_selected_task)
+        delete_button.bind(
+            on_release=lambda *_: self.confirm_delete(task, popup)
+        )
         if not completed and not could_not_complete:
             could_not_complete_button.bind(
                 on_release=lambda *_: self.show_could_not_complete(
@@ -443,6 +445,76 @@ class CategoryScreen(BoxLayout):
                     )
                 )
         popup.open()
+
+    def confirm_delete(self, task, task_popup):
+        """Ask before deleting; for a recurring task, ask how much to delete."""
+        recurring = bool(task.get("recurrence_id") and task.get("recurring"))
+        content = BoxLayout(
+            orientation="vertical",
+            spacing=dp(12),
+            padding=dp(16)
+        )
+        question = Label(
+            text=(
+                f"Delete \"{task.get('name', 'this task')}\"?"
+                + (
+                    "\n\nThis task repeats. Delete only this occurrence, "
+                    "or this one and all future occurrences?"
+                    if recurring else "\n\nThis cannot be undone."
+                )
+            ),
+            color=DARK_BLUE,
+            font_size=dp(16),
+            halign="center",
+            valign="middle"
+        )
+        question.bind(size=question.setter("text_size"))
+        content.add_widget(question)
+        confirm_popup = Popup(
+            title="Delete task",
+            title_color=DARK_BLUE,
+            content=content,
+            size_hint=(0.88, 0.52 if recurring else 0.40),
+            background_color=POPUP_BG,
+            background="",
+            separator_height=0
+        )
+
+        def delete(occurrence_only):
+            self.task_manager.delete_task(
+                self.category,
+                task,
+                occurrence_only=occurrence_only
+            )
+            confirm_popup.dismiss()
+            task_popup.dismiss()
+            self.refresh_task_list()
+            self.notify_tasks_changed()
+
+        choices = (
+            (("This occurrence", True), ("All future", False))
+            if recurring else (("Delete", False),)
+        )
+        for text, occurrence_only in choices:
+            button = RoundedButton(
+                text=text,
+                bg_color=(0.80, 0.30, 0.30, 1),
+                size_hint_y=None,
+                height=dp(45)
+            )
+            button.bind(
+                on_release=lambda _button, value=occurrence_only: delete(value)
+            )
+            content.add_widget(button)
+        cancel_button = RoundedButton(
+            text="Cancel",
+            bg_color=SPINNER_BG,
+            size_hint_y=None,
+            height=dp(45)
+        )
+        cancel_button.bind(on_release=lambda *_: confirm_popup.dismiss())
+        content.add_widget(cancel_button)
+        confirm_popup.open()
 
     def show_could_not_complete(self, task, task_popup):
         content = BoxLayout(
@@ -854,7 +926,7 @@ class CategoryScreen(BoxLayout):
         )
 
         error = Label(
-            color=(0.75, 0.15, 0.15, 1),
+            color=(1, 0.55, 0.55, 1),
             size_hint_y=None,
             height=dp(25)
         )

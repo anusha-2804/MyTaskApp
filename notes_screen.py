@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 
 from kivy.graphics import Color, Ellipse, Rectangle
@@ -7,13 +6,16 @@ from kivy.core.window import Window
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.anchorlayout import AnchorLayout
+from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
-from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 from kivy.uix.widget import Widget
 
-from ui_components import RoundedButton
+from storage import atomic_write_json, load_json
+from ui_components import (
+    CloseablePopup as Popup, ResponsiveScrollView, RoundedButton
+)
 
 
 BACKGROUND = (0.09, 0.05, 0.15, 1)
@@ -33,7 +35,9 @@ NOTE_COLORS = (
 )
 
 
-class NoteCard(BoxLayout):
+class NoteCard(ButtonBehavior, BoxLayout):
+    """A note preview. Tap it to open the note; drag the grip to reorder."""
+
     def __init__(self, note, index, screen, **kwargs):
         super().__init__(
             orientation="vertical",
@@ -67,7 +71,7 @@ class NoteCard(BoxLayout):
         self.add_widget(heading)
 
         preview = Label(
-            text=note["content"].strip().replace("\n", "\n"),
+            text=note["content"].strip(),
             color=TEXT,
             font_size=dp(15),
             halign="left",
@@ -77,45 +81,12 @@ class NoteCard(BoxLayout):
         )
         preview.bind(size=preview.setter("text_size"))
         self.add_widget(preview)
-        open_button = Button(
-            text="Open Note",
-            size_hint_y=None,
-            height=dp(38),
-            background_normal="",
-            background_down="",
-            background_color=(0.16, 0.12, 0.24, 0.72),
-            color=TEXT,
-            font_size=dp(15)
-        )
-        open_button.bind(
-            on_release=lambda *_: screen.edit_note(self.note_index)
-        )
-        self.add_widget(open_button)
-        self.open_button = open_button
         self.screen = screen
         self.drag_grip = grip
+        self.bind(on_release=lambda *_: screen.edit_note(self.note_index))
 
-    def on_touch_down(self, touch):
-        handled = super().on_touch_down(touch)
-        if handled:
-            return True
-        if self.collide_point(*touch.pos):
-            self.screen.begin_note_drag(self, self.drag_grip, touch)
-            return True
-        return False
-
-    def on_touch_move(self, touch):
-        if touch.grab_current is self.drag_grip:
-            self.screen.move_note_drag(touch)
-            return True
-        return super().on_touch_move(touch)
-
-    def on_touch_up(self, touch):
-        if touch.grab_current is self.drag_grip:
-            touch.ungrab(self.drag_grip)
-            self.screen.end_note_drag(touch)
-            return True
-        return super().on_touch_up(touch)
+    def on_state(self, _instance, value):
+        self.opacity = 0.8 if value == "down" else 1
 
 
 class NoteDragGrip(Widget):
@@ -158,18 +129,23 @@ class NoteDragGrip(Widget):
         return super().on_touch_up(touch)
 
 
-class NoteScrollView(ScrollView):
+class NoteScrollView(ResponsiveScrollView):
     def __init__(self, screen, **kwargs):
         super().__init__(**kwargs)
         self.screen = screen
 
     def on_touch_down(self, touch):
-        if self.collide_point(*touch.pos):
+        # A press on a drag grip starts reordering at once, instead of
+        # waiting for the ScrollView to decide it is not a scroll. Anything
+        # else (taps, swipes, the mouse wheel) goes to the ScrollView.
+        # Cards live in the scrolled content: convert the touch first.
+        is_wheel = "button" in touch.profile and touch.button.startswith("scroll")
+        if self.collide_point(*touch.pos) and not is_wheel:
+            local_x, local_y = self.to_local(*touch.pos)
             for card in self.screen.note_list.children:
                 if (
                     isinstance(card, NoteCard)
-                    and card.collide_point(*touch.pos)
-                    and not card.open_button.collide_point(*touch.pos)
+                    and card.drag_grip.collide_point(local_x, local_y)
                 ):
                     self.screen.begin_note_drag(card, card.drag_grip, touch)
                     return True
@@ -187,8 +163,12 @@ class NotesScreen(BoxLayout):
         self.on_export_backup = on_export_backup
         self.on_restore_backup = on_restore_backup
         self.notes = []
+        # storage_error: notes could not be loaded or set aside, so editing
+        # is disabled to avoid overwriting them. status_message: a one-off
+        # problem (a failed save) shown above the list.
         self.storage_error = ""
-        self.drag_touch = None
+        self.status_message = ""
+        self.load_warning = None
         self.drag_card = None
         self.drag_target = None
         self.editing = False
@@ -203,22 +183,27 @@ class NotesScreen(BoxLayout):
         self.show_note_list()
 
     def load_notes(self):
-        if not self.storage_path.exists():
+        """Load notes; a damaged file is set aside and the list starts empty."""
+        self.storage_error = ""
+        self.status_message = ""
+        result = load_json(self.storage_path, [], list)
+        self.load_warning = result.warning
+        if not result.writable:
+            self.notes = []
+            self.storage_error = f"Couldn't load notes: {result.warning}"
             return
-        try:
-            data = json.loads(self.storage_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError) as error:
-            self.storage_error = f"Couldn't load notes: {error}"
-            return
-        if not isinstance(data, list) or any(
-            not isinstance(note, dict)
-            or not isinstance(note.get("title"), str)
-            or not isinstance(note.get("content"), str)
-            for note in data
-        ):
-            self.storage_error = "Couldn't load notes: notes file has an invalid format."
-            return
-        self.notes = data
+        self.notes = [
+            note for note in result.data
+            if isinstance(note, dict)
+            and isinstance(note.get("title"), str)
+            and isinstance(note.get("content"), str)
+        ]
+        if len(self.notes) != len(result.data):
+            skipped = len(result.data) - len(self.notes)
+            self.load_warning = (
+                f"{skipped} damaged note{'s' if skipped != 1 else ''} "
+                "could not be read and were skipped."
+            )
 
     def reset_view(self):
         self.clear_widgets()
@@ -291,9 +276,11 @@ class NotesScreen(BoxLayout):
         action_buttons.add_widget(add_button)
         add_row.add_widget(action_buttons)
         self.add_widget(add_row)
-        if self.storage_error:
+        message = self.storage_error or self.status_message
+        self.status_message = ""
+        if message:
             error_label = Label(
-                text=self.storage_error,
+                text=message,
                 color=(1, 0.55, 0.55, 1),
                 size_hint_y=None,
                 height=dp(54),
@@ -301,6 +288,7 @@ class NotesScreen(BoxLayout):
             )
             error_label.bind(size=error_label.setter("text_size"))
             self.add_widget(error_label)
+        if self.storage_error:
             add_button.disabled = True
             return
 
@@ -332,7 +320,6 @@ class NotesScreen(BoxLayout):
             self.note_list.add_widget(card)
 
     def begin_note_drag(self, card, grip, touch):
-        self.drag_touch = touch
         self.drag_card = card
         self.drag_target = card.note_index
         touch.grab(grip)
@@ -347,7 +334,6 @@ class NotesScreen(BoxLayout):
         target = self.drag_target
         if self.drag_card:
             self.drag_card.opacity = 1
-        self.drag_touch = None
         self.drag_card = None
         self.drag_target = None
         if source is not None and target is not None and source != target:
@@ -366,7 +352,7 @@ class NotesScreen(BoxLayout):
         try:
             self._write_notes(updated_notes)
         except OSError as error:
-            self.storage_error = f"Couldn't reorder notes: {error}"
+            self.status_message = f"Couldn't reorder notes: {error}"
             self.show_note_list()
             return
         self.notes = updated_notes
@@ -474,7 +460,7 @@ class NotesScreen(BoxLayout):
             )
             actions.add_widget(delete_button)
             delete_button.bind(
-                on_release=lambda *_: self.delete_note(index)
+                on_release=lambda *_: self.confirm_delete_note(index)
             )
         else:
             actions.add_widget(Widget())
@@ -503,14 +489,44 @@ class NotesScreen(BoxLayout):
         self.show_note_list()
 
     def _write_notes(self, notes):
-        self.storage_path.parent.mkdir(parents=True, exist_ok=True)
-        temporary_path = self.storage_path.with_suffix(
-            self.storage_path.suffix + ".tmp"
+        atomic_write_json(self.storage_path, notes)
+
+    def confirm_delete_note(self, index):
+        content = BoxLayout(
+            orientation="vertical", spacing=dp(12), padding=dp(16)
         )
-        with temporary_path.open("w", encoding="utf-8") as file:
-            json.dump(notes, file, ensure_ascii=False, indent=2)
-            file.flush()
-        temporary_path.replace(self.storage_path)
+        title = self.notes[index]["title"].strip() or "Untitled Note"
+        question = Label(
+            text=f"Delete \"{title}\"?\n\nThis cannot be undone.",
+            color=TEXT,
+            font_size=dp(16),
+            halign="center",
+            valign="middle"
+        )
+        question.bind(size=question.setter("text_size"))
+        content.add_widget(question)
+        buttons = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(10))
+        cancel_button = RoundedButton(text="Cancel", bg_color=SURFACE)
+        delete_button = RoundedButton(
+            text="Delete", bg_color=(0.68, 0.28, 0.38, 1)
+        )
+        buttons.add_widget(cancel_button)
+        buttons.add_widget(delete_button)
+        content.add_widget(buttons)
+        popup = Popup(
+            title="Delete note",
+            title_color=TEXT,
+            content=content,
+            size_hint=(0.85, 0.36),
+            background_color=SURFACE,
+            background="",
+            separator_height=0
+        )
+        cancel_button.bind(on_release=lambda *_: popup.dismiss())
+        delete_button.bind(
+            on_release=lambda *_: (popup.dismiss(), self.delete_note(index))
+        )
+        popup.open()
 
     def delete_note(self, index):
         updated_notes = [
@@ -520,7 +536,7 @@ class NotesScreen(BoxLayout):
         try:
             self._write_notes(updated_notes)
         except OSError as error:
-            self.storage_error = f"Couldn't delete note: {error}"
+            self.status_message = f"Couldn't delete note: {error}"
             self.show_note_list()
             return
         self.notes = updated_notes

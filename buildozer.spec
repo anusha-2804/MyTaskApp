@@ -11,7 +11,7 @@ source.include_exts = py,kv,png,jpg,jpeg,atlas,ttf,otf
 source.exclude_dirs = bugged,__pycache__,.git,.github,.buildozer,build,dist,bin,venv,.venv,env,node_modules,task_app_restore_before_zip,backup,backups,Backup,Backups
 source.exclude_patterns = task_history.json,days_off.json,notes.json,settings.json,*.db,*.sqlite,*.sqlite3,*.zip,*.tmp,*.log,*.jks,*.keystore,*.p12,*.pem,.env*,*backup*.json,*.backup.json
 
-requirements = python3,kivy,pyjnius
+requirements = python3,kivy==2.3.0,pyjnius
 orientation = portrait
 android.presplash_color = #170D26
 

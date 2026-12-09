@@ -65,10 +65,21 @@ CATEGORY_COLORS = {
     "Miscellaneous Chores": (0.39, 0.37, 0.26, 1),
 }
 
+DEFAULT_CATEGORY_COLOR = (0.36, 0.30, 0.45, 1)
+
 CATEGORY_DISPLAY_NAMES = {
     "Miscellaneous Chores": "Miscellaneous",
 }
 
 
+# The five built-in categories, in display order. Captured before TASKS is
+# replaced by the user's saved data, so it always lists the defaults.
+BUILTIN_CATEGORIES = tuple(TASKS)
+
+
 def display_category_name(category):
     return CATEGORY_DISPLAY_NAMES.get(category, category)
+
+
+def category_color(category):
+    return CATEGORY_COLORS.get(category, DEFAULT_CATEGORY_COLOR)

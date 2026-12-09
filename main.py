@@ -12,6 +12,7 @@ from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
 from kivy.uix.widget import Widget
 from kivy.uix.carousel import Carousel
+from kivy.uix.modalview import ModalView
 from kivy.utils import platform
 
 from calendar_screen import CalendarScreen
@@ -20,9 +21,10 @@ from notes_screen import NotesScreen
 from personal_data_backup import PersonalDataBackup
 from planning_screen import PlanningScreen
 from progress_screen import ProgressTrackerScreen
-from task_data import CATEGORY_COLORS, TASKS, display_category_name
+from task_data import TASKS, category_color, display_category_name
 from task_manager import TaskManager
 from task_widgets import TaskRow
+import time_off
 from time_off import (
     configure_storage, elapsed_days_excluding_time_off, is_day_off
 )
@@ -330,13 +332,16 @@ class CategoryTile(Button):
                                  cx + size, y), width=dp(1.8))
 
 
+def is_mouse_wheel(touch):
+    return "button" in touch.profile and touch.button.startswith("scroll")
+
+
 class TodayTaskList(GridLayout):
     def __init__(self, on_reorder, **kwargs):
         super().__init__(cols=1, spacing=dp(10), size_hint_y=None, **kwargs)
         self.bind(minimum_height=self.setter("height"))
         self.ordered_rows = []
         self.on_reorder = on_reorder
-        self.drag_touch = None
         self.drag_row = None
         self.dragged = False
 
@@ -349,7 +354,6 @@ class TodayTaskList(GridLayout):
     def begin_drag(self, row, touch):
         if row not in self.ordered_rows:
             return False
-        self.drag_touch = touch
         self.drag_row = row
         self.dragged = False
         touch.grab(row.drag_handle)
@@ -377,7 +381,6 @@ class TodayTaskList(GridLayout):
     def end_drag(self, touch):
         if self.dragged:
             self.on_reorder(self.ordered_rows)
-        self.drag_touch = None
         self.drag_row = None
         self.dragged = False
 
@@ -442,11 +445,16 @@ class TodayTaskScrollView(ResponsiveScrollView):
         self.task_list = task_list
 
     def on_touch_down(self, touch):
-        if self.collide_point(*touch.pos):
+        # Start a drag straight away when the press is on a drag handle, so
+        # the ScrollView does not treat the vertical movement as a scroll.
+        # Rows live in the scrolled content, so the touch must be converted
+        # into content coordinates first.
+        if self.collide_point(*touch.pos) and not is_mouse_wheel(touch):
+            local_x, local_y = self.to_local(*touch.pos)
             for row in self.task_list.ordered_rows:
                 if (
                     isinstance(row, TodayTaskRow)
-                    and row.drag_handle.collide_point(*touch.pos)
+                    and row.drag_handle.collide_point(local_x, local_y)
                 ):
                     self.task_list.begin_drag(row, touch)
                     return True
@@ -490,7 +498,30 @@ class MyTaskApp(App):
         return self.root_container
 
     def on_start(self):
+        self._shown_date = date.today()
+        Clock.schedule_once(self.show_storage_warnings, 0.2)
         Clock.schedule_once(self.show_launch_reminders, 0.4)
+        Clock.schedule_interval(self.check_date_change, 60)
+
+    def check_date_change(self, *_):
+        """Refresh date-based pages when the app stays open past midnight."""
+        today = date.today()
+        if getattr(self, "_shown_date", today) != today:
+            self._shown_date = today
+            self.refresh_all()
+
+    def show_storage_warnings(self, *_):
+        warnings = [
+            warning for warning in (
+                TaskManager.load_warning,
+                time_off.load_warning,
+                getattr(self.notes_page, "load_warning", None)
+            ) if warning
+        ]
+        if warnings:
+            self.show_backup_message(
+                "Some saved data was damaged:\n\n" + "\n\n".join(warnings)
+            )
 
     def on_pause(self):
         self._paused_on = date.today()
@@ -499,6 +530,7 @@ class MyTaskApp(App):
     def on_resume(self):
         paused_on = getattr(self, "_paused_on", None)
         today = date.today()
+        self._shown_date = today
         self.refresh_today()
         Clock.schedule_once(self.refresh_all, 0.1)
         if paused_on is not None and paused_on != today:
@@ -514,7 +546,7 @@ class MyTaskApp(App):
         if Window.keyboard_height > 0:
             return False
         for child in reversed(Window.children):
-            if isinstance(child, Popup):
+            if isinstance(child, ModalView):
                 child.dismiss()
                 return True
         if self.carousel.index == 1:
@@ -727,12 +759,8 @@ class MyTaskApp(App):
             ))
         self.today_list.set_rows(rows)
 
-    @staticmethod
-    def save_today_order(rows):
-        today_key = date.today().isoformat()
-        for index, row in enumerate(rows):
-            row.task["today_order"] = index
-            row.task["today_order_date"] = today_key
+    def save_today_order(self, rows):
+        self.task_manager.set_today_order([row.task for row in rows])
 
     def build_categories_page(self):
         self.categories_page = self.make_page()
@@ -771,7 +799,7 @@ class MyTaskApp(App):
             button = CategoryTile(
                 category,
                 illustrations.get(category, "list"),
-                CATEGORY_COLORS[category]
+                category_color(category)
             )
             button.bind(
                 on_release=lambda *_args, name=category:
@@ -862,9 +890,6 @@ class MyTaskApp(App):
 
     def show_home(self):
         self.carousel.load_slide(self.carousel.slides[0])
-
-    def show_calendar(self):
-        self.carousel.load_slide(self.carousel.slides[2])
 
 if __name__ == "__main__":
     MyTaskApp().run()

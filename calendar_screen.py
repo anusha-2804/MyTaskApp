@@ -5,8 +5,6 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
 from kivy.uix.button import Button
-from kivy.uix.scrollview import ScrollView
-from kivy.uix.popup import Popup
 from kivy.uix.spinner import Spinner
 from kivy.uix.textinput import TextInput
 from kivy.metrics import dp
@@ -15,7 +13,9 @@ from kivy.graphics import Color, Rectangle
 from task_manager import TaskManager
 from task_data import TASKS
 from task_widgets import TaskRow
-from ui_components import RoundedButton
+from ui_components import (
+    CloseablePopup as Popup, ResponsiveScrollView as ScrollView, RoundedButton
+)
 from category_screen import CategoryScreen
 from time_off import add_day_off, entries as day_off_entries, remove_day_off
 from time_off import is_day_off
@@ -314,4 +314,4 @@ class CalendarScreen(BoxLayout):
             on_back=lambda: None,
             on_tasks_changed=self.notify_tasks_changed
         )
-        task_screen.show_task_info(task, occurrence_only=True)
+        task_screen.show_task_info(task)

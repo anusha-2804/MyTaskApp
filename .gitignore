@@ -1,0 +1,58 @@
+# Python cache and compiled files
+__pycache__/
+*.py[cod]
+
+# Legacy sources and local restore archives
+bugged/
+task_app_restore_before_zip/
+task_app_restore_before_zip.zip
+
+# Local task data and exported personal backups
+task_history.json
+days_off.json
+notes.json
+settings.json
+mytaskapp-backup*.json
+MyTaskApp-backup*.json
+*.backup.json
+*backup*.json
+backups/
+backup/
+Backups/
+Backup/
+*.db
+*.sqlite
+*.sqlite3
+
+# Python environments and generated Android builds
+.venv/
+venv/
+env/
+.buildozer/
+build/
+dist/
+bin/
+*.apk
+*.aab
+*.aar
+.gradle/
+
+# Signing material and secret configuration
+*.jks
+*.keystore
+*.p12
+*.pem
+*.key
+key.properties
+signing.properties
+local.properties
+.env
+.env.*
+*.log
+
+# Damaged data files the app set aside at startup
+*.corrupt-*.json
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/

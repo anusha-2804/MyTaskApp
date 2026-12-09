@@ -444,8 +444,6 @@ class PlanningScreen(BoxLayout):
                 text="", background_normal="", background_down="",
                 background_color=(0.24, 0.18, 0.33, 1)
             )
-            with button.canvas.after:
-                pass
             button.bind(
                 pos=lambda widget, value, count_map=counts:
                 self._draw_stack(widget, count_map, maximum),
